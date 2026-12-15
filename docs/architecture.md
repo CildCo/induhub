@@ -23,50 +23,44 @@
 
 ```mermaid
 flowchart LR
-    subgraph Client["客户端"]
-        BROWSER["浏览器<br/>Vue 3 + Element Plus + ECharts"]
-        DEVICE["现场设备 / 网关"]
-        EXT["外部系统<br/>PLC / OPC UA / 第三方 MQTT"]
-    end
+    BROWSER["浏览器<br/>Vue 3 + Element Plus + ECharts"]
+    DEVICE["现场设备 / 网关"]
+    EXT["外部系统<br/>PLC / OPC UA / 第三方 MQTT / HTTP"]
+    WEB["Web 静态资源 / Nginx<br/>静态文件 + /api 反向代理"]
+    API["API 服务 / FastAPI<br/>REST / SSE / HTTP 接入 / 规则求值"]
+    WORKER["后台 Worker<br/>超时 / 离线 / 告警升级 / 报表 / 清理 / 通知投递"]
+    MQTTW["MQTT 接入 Worker<br/>设备与内部主题订阅 / Outbox 发布"]
+    MQ[("Mosquitto<br/>单一 MQTT Broker")]
+    DB[("PostgreSQL / TimescaleDB<br/>业务表 + 时序 hypertable")]
+    COLLECTOR["Python 采集器<br/>Modbus / S7 / OPC UA / HTTP Pull / MQTT Bridge"]
+    DRV["Node-RED 驱动宿主<br/>无状态驱动运行时"]
+    NOTIFY["Webhook / SMTP 接收端"]
 
-    subgraph ControlPlane["InduHub 控制面"]
-        WEB["Web 静态资源<br/>Nginx"]
-        API["API 服务<br/>FastAPI"]
-        WORKER["后台 Worker<br/>超时、离线、通知投递"]
-        MQTTW["MQTT 接入 Worker<br/>设备与内部主题"]
-    end
-
-    subgraph Messaging["消息层"]
-        MQ[("Mosquitto<br/>单一 MQTT Broker")]
-    end
-
-    subgraph Storage["存储"]
-        DB[("PostgreSQL / TimescaleDB<br/>业务表 + 时序 hypertable")]
-    end
-
-    subgraph DriverRuntime["驱动运行时"]
-        DRV["驱动程序包<br/>Node-RED 无状态宿主"]
-    end
-
-    BROWSER -->|HTTP / SSE| WEB --> API
+    BROWSER -->|HTTP / SSE| WEB
+    WEB --> API
+    API --> DB
+    WORKER --> DB
+    WORKER -->|通知投递| NOTIFY
     DEVICE -->|HTTP 上报| API
     DEVICE -->|MQTT| MQ
-    EXT --> DRV
-    DRV -->|iot.internal.readings / driver-health| MQ
-    MQ --> MQTTW
-    MQTTW --> DB
-    API --> DB
-    API -->|下行命令 / 影子| MQ
-    WORKER --> DB
-    WORKER -->|Webhook / SMTP| EXT
+    EXT -->|协议数据| COLLECTOR
+    EXT -->|协议数据| DRV
+    COLLECTOR -->|内部读数 / 健康 / 写入结果| MQ
+    MQ -->|内部写入任务| COLLECTOR
+    DRV -->|iot.internal.readings / driver-health / write-result| MQ
+    MQ -->|内部写入任务| DRV
+    MQ -->|设备主题 / 内部主题| MQTTW
+    MQTTW -->|归一化写入 / 状态更新| DB
+    MQTTW -->|命令 / 影子 / Outbox 发布| MQ
+    MQ -->|命令 / 影子下行| DEVICE
 ```
 
 | 组件 | 职责 | 状态与边界 |
 | --- | --- | --- |
 | `web` | 提供 Vue 3 单页应用静态资源，把 `/api/` 反向代理到 API | 无业务状态；只依赖 API |
 | `api` | REST、SSE、HTTP 设备接入、认证授权、业务 CRUD、同步规则求值 | 无状态，可重启；不缓存权威状态 |
-| `worker` | 命令超时与重试、设备离线判定、通知投递重试 | 默认 2 副本；投递使用数据库租约，多副本安全 |
-| `mqtt-worker` | 订阅设备主题与 `iot.internal.*`，归一化后写入数据库 | 默认单副本；模板拒绝扩容，避免重复消费 |
+| `worker` | 命令超时与重试、审批过期、设备离线判定、告警升级与静默过期、报表调度、保留策略清理、幂等批次清理、驱动宿主对账、通知投递重试与心跳 | 默认 2 副本；投递与对账使用数据库租约，多副本安全 |
+| `mqtt-worker` | 订阅设备主题与 `iot.internal.*`，归一化后写入数据库；同时发布 `mqtt_outbox` 中的下行命令与影子消息 | 默认单副本；模板拒绝扩容，避免重复消费；API 与后台 Worker 不直接连接 Broker |
 | `Mosquitto` | 设备与驱动的消息接入和下行 | **单 Broker**，不是集群；故障会中断 MQTT 接入 |
 | `PostgreSQL/TimescaleDB` | 业务数据、审计、告警、看板文档与时序读数 | 单一权威存储；默认单实例 |
 | 驱动宿主 | 从外部协议采集数据并按固定契约上报 | 无数据库凭据、无平台台账、无管理 HTTP |
@@ -80,6 +74,7 @@ flowchart LR
 sequenceDiagram
     autonumber
     participant D as 设备 / 驱动宿主
+    participant EXT as Webhook / SMTP 目标
     participant API as HTTP 接入 / MQTT 接入 Worker
     participant N as 归一化
     participant T as 遥测写入
@@ -100,7 +95,7 @@ sequenceDiagram
     R->>A: 触发告警 / 排队通知
     A->>DB: alarm、alarm_event、notification_delivery
     W->>DB: 领取待投递记录
-    W->>D: Webhook / SMTP 投递与退避重试
+    W->>EXT: Webhook / SMTP 投递与退避重试
 ```
 
 要点：
@@ -112,6 +107,7 @@ sequenceDiagram
 - **规则隔离**：每条规则在独立 SAVEPOINT 中求值。规则失败只记录 `rule_execution`，不会回滚或阻塞遥测写入。
 - **告警去重**：同一 `(租户, 规则, 设备, labels)` 指纹的未解决告警共用一个活动告警，重复触发只增加计数与最近触发时间。
 - **通知**：新建告警时按 `notify` 动作排队；Worker 按 30/60/120/240 秒退避，最多尝试 5 次，至少一次语义。
+- **下行路径**：API 将命令/影子等下行消息写入 `mqtt_outbox` 表；MQTT 接入 Worker 同时负责把未发布的 outbox 消息发布到 Broker，API 与后台 Worker 本身不直接连接 Broker。
 
 ### 3.2 驱动数据流
 
@@ -167,16 +163,15 @@ flowchart TD
 
 ```mermaid
 flowchart TB
-    subgraph Host["驱动宿主容器"]
-        NR["固定版本 Node-RED 运行时"]
-        FLOW["flows.json + 驱动包映射"]
-        CRED["/data/flows_cred.json<br/>模式 600，仅内部 MQTT 凭据"]
-        NR --> FLOW
-        NR --> CRED
-    end
-    FLOW -->|内部 MQTT| MQ[("Mosquitto")]
-    PLATFORM["InduHub 平台<br/>驱动包 / 驱动实例 / 健康"] -.配置与状态.-> FLOW
-    DB[("PostgreSQL")] -.不可访问.-x Host
+    NR["Node-RED 运行时<br/>flows.json + 驱动包映射"]
+    CRED["/data/flows_cred.json<br/>模式 600，仅内部 MQTT 凭据"]
+    MQ[("Mosquitto")]
+    PLATFORM["InduHub 平台<br/>驱动包 / 驱动实例 / 健康"]
+    DB[("PostgreSQL")]
+    NR --> CRED
+    NR -->|内部 MQTT| MQ
+    PLATFORM -.->|配置与状态| NR
+    NR -.->|无数据库凭据| DB
 ```
 
 边界规则：

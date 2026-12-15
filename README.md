@@ -54,36 +54,38 @@ InduHub 帮助现场运维工程师、OT 工程师与系统集成商在一个控
 
 ```mermaid
 flowchart LR
-    subgraph Clients["客户端"]
-        WEB["浏览器<br/>Vue 3 + Element Plus + ECharts"]
-        DEV["现场设备 / 网关"]
-    end
+    BROWSER["浏览器<br/>Vue 3 · Element Plus · ECharts"]
+    WEB["Web / Nginx<br/>静态资源 + /api 反向代理"]
+    API["API 服务 / FastAPI<br/>REST · SSE · HTTP 接入 · 规则求值"]
+    WORKER["后台 Worker<br/>超时 · 离线 · 告警升级 · 报表 · 清理 · 通知投递"]
+    MQTTW["MQTT 接入 Worker<br/>设备与内部主题订阅 · Outbox 发布"]
+    DB[("PostgreSQL / TimescaleDB<br/>业务数据 + 时序数据")]
+    MQ[("Mosquitto<br/>MQTT Broker")]
+    FIELD["现场设备 / 外部系统<br/>PLC · 仪表 · 网关 · HTTP / MQTT"]
+    COLLECTOR["Python 采集器<br/>Modbus · S7 · OPC UA · HTTP Pull · MQTT Bridge"]
+    DRV["Node-RED 驱动宿主<br/>自定义驱动 · 离线节点包"]
+    NOTIFY["Webhook / SMTP 接收端"]
 
-    subgraph ControlPlane["InduHub 控制面"]
-        API["API 服务<br/>FastAPI"]
-        WORKER["后台 Worker<br/>超时 / 离线 / 通知"]
-        WEBAPP["Web 静态资源<br/>Nginx"]
-    end
-
-    subgraph Data["数据与消息"]
-        DB[("PostgreSQL / TimescaleDB")]
-        MQ[("Mosquitto<br/>MQTT Broker")]
-    end
-
-    subgraph Connectivity["连接层"]
-        DRV["Node-RED 驱动宿主<br/>S7 / Modbus / OPC UA / HTTP Pull / MQTT"]
-    end
-
-    WEB --> WEBAPP --> API
+    BROWSER -->|HTTP / SSE| WEB
+    WEB --> API
     API --> DB
     WORKER --> DB
-    API --> MQ
-    WORKER --> MQ
-    DEV --> MQ
-    DEV --> API
-    DRV --> MQ
-    DRV --> DEV
+    WORKER -->|通知投递| NOTIFY
+    FIELD -->|HTTP 上报| API
+    FIELD -->|MQTT 设备主题| MQ
+    MQ -->|遥测 · 事件 · 回执 · 内部读数| MQTTW
+    MQTTW -->|归一化写入 / 状态更新| DB
+    MQTTW -->|命令 · 影子 · Outbox 发布| MQ
+    MQ -->|命令 / 影子下行| FIELD
+    COLLECTOR -->|协议读写| FIELD
+    COLLECTOR -->|内部读数 / 健康 / 写入结果| MQ
+    MQ -->|内部写入任务| COLLECTOR
+    DRV -->|协议读写| FIELD
+    DRV -->|内部读数 / 健康 / 写入结果| MQ
+    MQ -->|内部写入任务| DRV
 ```
+
+> 边缘代理（`edge/agent`）是可选组件：在边缘侧运行驱动宿主，并与 API 同步期望状态、任务与日志；云端仍是唯一权威控制面。
 
 | 层次 | 技术栈 |
 | --- | --- |
