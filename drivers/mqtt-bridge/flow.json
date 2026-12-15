@@ -1,0 +1,224 @@
+[
+  {
+    "id": "0f1e2d3c4b5a69b1",
+    "type": "tab",
+    "label": "MQTT Bridge Driver",
+    "disabled": false,
+    "info": "Subscribes to an external MQTT topic, parses each JSON message, maps fields to point codes and publishes normalized readings to iot.internal.readings. It also publishes connected/error health to iot.internal.driver-health on the health interval and when a message fails to parse or map. The heartbeat reports error after two intervals without any external message, which surfaces broker or topic silence. Broker host, port, client id and topic come from environment variables; the internal broker credential stays under its own node id. No credentials are stored in this flow."
+  },
+  {
+    "id": "0f1e2d3c4b5a69b2",
+    "type": "mqtt in",
+    "z": "0f1e2d3c4b5a69b1",
+    "name": "External MQTT in",
+    "topic": "${INDUHUB_MQTT_BRIDGE_TOPIC}",
+    "qos": "1",
+    "datatype": "auto",
+    "broker": "0f1e2d3c4b5a6988",
+    "nl": false,
+    "rap": true,
+    "rh": 0,
+    "inputs": 0,
+    "x": 150,
+    "y": 100,
+    "wires": [
+      [
+        "0f1e2d3c4b5a69b3"
+      ]
+    ]
+  },
+  {
+    "id": "0f1e2d3c4b5a69b3",
+    "type": "function",
+    "z": "0f1e2d3c4b5a69b1",
+    "name": "Map external message",
+    "func": "let data = msg.payload;\nif (Buffer.isBuffer(data)) {\n    data = data.toString(\"utf8\");\n}\nif (typeof data === \"string\") {\n    if (!data.trim()) {\n        throw new Error(\"payload is empty\");\n    }\n    try {\n        data = JSON.parse(data);\n    } catch (err) {\n        node.warn(\"MQTT bridge payload is not valid JSON\");\n        throw new Error(\"payload is not valid JSON\");\n    }\n}\nif (!data || typeof data !== \"object\" || Array.isArray(data)) {\n    node.warn(\"MQTT bridge payload is not an object\");\n    throw new Error(\"payload is not an object\");\n}\n\nfunction getPath(obj, path) {\n    if (path === undefined || path === null || path === \"\") {\n        return obj;\n    }\n    return String(path).split(\".\").reduce(function (current, part) {\n        if (current === null || current === undefined) {\n            return undefined;\n        }\n        return current[part];\n    }, obj);\n}\n\nconst points = {\"temperature\": \"T01\", \"humidity\": \"H01\"};\nconst deviceCodePath = \"deviceId\";\nconst tsPath = \"timestamp\";\nconst qualityPath = \"quality\";\n\nconst tenantId = Number(env.get(\"INDUHUB_DRIVER_TENANT_ID\"));\nconst instanceId = Number(env.get(\"INDUHUB_DRIVER_INSTANCE_ID\"));\nif (!Number.isInteger(tenantId) || !Number.isInteger(instanceId)) {\n    node.warn(\"INDUHUB_DRIVER_TENANT_ID and INDUHUB_DRIVER_INSTANCE_ID must be set\");\n    throw new Error(\"driver tenant and instance ids must be set\");\n}\n\nconst deviceCode = getPath(data, deviceCodePath);\nif (typeof deviceCode !== \"string\" || !deviceCode) {\n    node.warn(\"Missing device code at \" + deviceCodePath);\n    throw new Error(\"missing device code\");\n}\n\nlet ts = getPath(data, tsPath);\nif (typeof ts === \"number\") {\n    ts = new Date(ts).toISOString();\n} else if (typeof ts !== \"string\" || !ts) {\n    ts = new Date().toISOString();\n}\n\nconst quality = (qualityPath && getPath(data, qualityPath)) || \"GOOD\";\nconst readings = [];\nObject.keys(points).forEach(function (sourceField) {\n    const value = getPath(data, sourceField);\n    if (value === undefined || value === null) {\n        return;\n    }\n    readings.push({\n        payload: {\n            tenant_id: tenantId,\n            driver_instance_id: instanceId,\n            device_code: deviceCode,\n            point_code: points[sourceField],\n            ts: ts,\n            value: value,\n            quality: quality,\n            raw: { field: sourceField }\n        }\n    });\n});\nif (readings.length === 0) {\n    throw new Error(\"payload has no mapped points\");\n}\nconst previousStatus = flow.get(\"lastPollStatus\");\nflow.set(\"lastMessageAt\", Date.now());\nflow.set(\"lastPollStatus\", \"connected\");\nflow.set(\"lastPollError\", null);\nconst health = [];\nif (previousStatus !== \"connected\") {\n    health.push({\n        payload: {\n            driver_instance_id: instanceId,\n            status: \"connected\",\n            metrics: { interval: Number(env.get(\"INDUHUB_POLL_INTERVAL\")) || 60 }\n        }\n    });\n}\nreturn [readings, health];",
+    "outputs": 2,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "x": 390,
+    "y": 100,
+    "wires": [
+      [
+        "0f1e2d3c4b5a69b4"
+      ],
+      [
+        "0f1e2d3c4b5a69b7"
+      ]
+    ]
+  },
+  {
+    "id": "0f1e2d3c4b5a69b4",
+    "type": "mqtt out",
+    "z": "0f1e2d3c4b5a69b1",
+    "name": "Publish internal readings",
+    "topic": "iot.internal.readings",
+    "qos": "1",
+    "retain": "false",
+    "respTopic": "",
+    "contentType": "",
+    "userProps": "",
+    "correl": "",
+    "expiry": "",
+    "broker": "0f1e2d3c4b5a6977",
+    "x": 690,
+    "y": 80,
+    "wires": []
+  },
+  {
+    "id": "0f1e2d3c4b5a69b5",
+    "type": "inject",
+    "z": "0f1e2d3c4b5a69b1",
+    "name": "Health timer",
+    "props": [
+      {
+        "p": "payload"
+      }
+    ],
+    "repeat": 60,
+    "crontab": "",
+    "once": true,
+    "onceDelay": "5",
+    "topic": "",
+    "payload": "",
+    "payloadType": "date",
+    "x": 150,
+    "y": 220,
+    "wires": [
+      [
+        "0f1e2d3c4b5a69b6"
+      ]
+    ]
+  },
+  {
+    "id": "0f1e2d3c4b5a69b6",
+    "type": "function",
+    "z": "0f1e2d3c4b5a69b1",
+    "name": "Build health from last poll",
+    "func": "const instanceId = Number(env.get(\"INDUHUB_DRIVER_INSTANCE_ID\"));\nif (!Number.isInteger(instanceId) || instanceId <= 0) {\n    node.warn(\"INDUHUB_DRIVER_INSTANCE_ID must be set\");\n    return null;\n}\nconst intervalSeconds = Number(env.get(\"INDUHUB_POLL_INTERVAL\")) || 60;\nconst now = Date.now();\nlet firstHealthAt = Number(flow.get(\"firstHealthAt\"));\nif (!Number.isFinite(firstHealthAt) || firstHealthAt <= 0) {\n    firstHealthAt = now;\n    flow.set(\"firstHealthAt\", firstHealthAt);\n}\nconst lastMessageAt = Number(flow.get(\"lastMessageAt\"));\nconst hasMessage = Number.isFinite(lastMessageAt) && lastMessageAt > 0;\nconst staleAfterMs = 2 * intervalSeconds * 1000;\nconst reference = hasMessage ? lastMessageAt : firstHealthAt;\nif (now - reference > staleAfterMs) {\n    const message = \"超过 2 个轮询周期未收到外部 MQTT 消息\".slice(0, 512);\n    flow.set(\"lastPollStatus\", \"error\");\n    flow.set(\"lastPollError\", message);\n    msg.payload = {\n        driver_instance_id: instanceId,\n        status: \"error\",\n        last_error: message,\n        metrics: { interval: intervalSeconds }\n    };\n    return msg;\n}\nconst status = flow.get(\"lastPollStatus\") || \"connected\";\nmsg.payload = {\n    driver_instance_id: instanceId,\n    status: status,\n    metrics: { interval: intervalSeconds }\n};\nif (status === \"error\") {\n    msg.payload.last_error = flow.get(\"lastPollError\") || \"poll failed\";\n}\nreturn msg;",
+    "outputs": 1,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "x": 380,
+    "y": 220,
+    "wires": [
+      [
+        "0f1e2d3c4b5a69b7"
+      ]
+    ]
+  },
+  {
+    "id": "0f1e2d3c4b5a69b7",
+    "type": "mqtt out",
+    "z": "0f1e2d3c4b5a69b1",
+    "name": "Publish driver health",
+    "topic": "iot.internal.driver-health",
+    "qos": "1",
+    "retain": "false",
+    "respTopic": "",
+    "contentType": "",
+    "userProps": "",
+    "correl": "",
+    "expiry": "",
+    "broker": "0f1e2d3c4b5a6977",
+    "x": 690,
+    "y": 200,
+    "wires": []
+  },
+  {
+    "id": "0f1e2d3c4b5a69b8",
+    "type": "catch",
+    "z": "0f1e2d3c4b5a69b1",
+    "name": "Message errors",
+    "scope": [
+      "0f1e2d3c4b5a69b2",
+      "0f1e2d3c4b5a69b3"
+    ],
+    "uncaught": false,
+    "x": 150,
+    "y": 320,
+    "wires": [
+      [
+        "0f1e2d3c4b5a69b9"
+      ]
+    ]
+  },
+  {
+    "id": "0f1e2d3c4b5a69b9",
+    "type": "function",
+    "z": "0f1e2d3c4b5a69b1",
+    "name": "Build error health",
+    "func": "const instanceId = Number(env.get(\"INDUHUB_DRIVER_INSTANCE_ID\"));\nif (!Number.isInteger(instanceId) || instanceId <= 0) {\n    return null;\n}\nconst reason = msg.error && msg.error.message ? String(msg.error.message) : \"poll failed\";\nconst truncated = reason.slice(0, 512);\nflow.set(\"lastPollStatus\", \"error\");\nflow.set(\"lastPollError\", truncated);\nmsg.payload = {\n    driver_instance_id: instanceId,\n    status: \"error\",\n    last_error: truncated,\n    metrics: { interval: Number(env.get(\"INDUHUB_POLL_INTERVAL\")) || 60 }\n};\nreturn msg;",
+    "outputs": 1,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "x": 370,
+    "y": 320,
+    "wires": [
+      [
+        "0f1e2d3c4b5a69b7"
+      ]
+    ]
+  },
+  {
+    "id": "0f1e2d3c4b5a6977",
+    "type": "mqtt-broker",
+    "name": "Internal broker",
+    "broker": "${INDUHUB_INTERNAL_MQTT_BROKER}",
+    "port": "${INDUHUB_INTERNAL_MQTT_PORT}",
+    "clientid": "${INDUHUB_INTERNAL_MQTT_CLIENT_ID}",
+    "autoConnect": true,
+    "usetls": false,
+    "protocolVersion": "4",
+    "keepalive": "60",
+    "cleansession": true,
+    "birthTopic": "",
+    "birthQos": "0",
+    "birthPayload": "",
+    "birthMsg": {},
+    "closeTopic": "",
+    "closeQos": "0",
+    "closePayload": "",
+    "closeMsg": {},
+    "willTopic": "",
+    "willQos": "0",
+    "willPayload": "",
+    "willMsg": {},
+    "sessionExpiry": ""
+  },
+  {
+    "id": "0f1e2d3c4b5a6988",
+    "type": "mqtt-broker",
+    "name": "External broker",
+    "broker": "${INDUHUB_MQTT_BRIDGE_BROKER}",
+    "port": "${INDUHUB_MQTT_BRIDGE_PORT}",
+    "clientid": "${INDUHUB_MQTT_BRIDGE_CLIENT_ID}",
+    "autoConnect": true,
+    "usetls": false,
+    "protocolVersion": "4",
+    "keepalive": "60",
+    "cleansession": true,
+    "birthTopic": "",
+    "birthQos": "0",
+    "birthPayload": "",
+    "birthMsg": {},
+    "closeTopic": "",
+    "closeQos": "0",
+    "closePayload": "",
+    "closeMsg": {},
+    "willTopic": "",
+    "willQos": "0",
+    "willPayload": "",
+    "willMsg": {},
+    "sessionExpiry": ""
+  }
+]

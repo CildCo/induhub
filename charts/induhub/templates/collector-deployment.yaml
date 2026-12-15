@@ -1,0 +1,101 @@
+{{- if .Values.collector.enabled }}
+{{- $instances := default "" .Values.collector.instances }}
+{{- if not $instances }}
+{{- $_ := required "collector.instanceId or collector.instances is required" .Values.collector.instanceId }}
+{{- end }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: induhub-collector
+  labels:
+    app: induhub-collector
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: induhub-collector
+  template:
+    metadata:
+      labels:
+        app: induhub-collector
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        fsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: collector
+          image: {{ .Values.image.api | quote }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: ["python", "-m", "induhub.collector"]
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+          env:
+            - name: INDUHUB_API_URL
+              value: {{ default "http://induhub-api:8000/api/v1" .Values.collector.apiUrl | quote }}
+            - name: INDUHUB_COLLECTOR_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: induhub-secrets
+                  key: collector-token
+            - name: INDUHUB_COLLECTOR_BOOTSTRAP_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: induhub-secrets
+                  key: collector-token
+            {{- if $instances }}
+            - name: INDUHUB_COLLECTOR_INSTANCES
+              value: {{ $instances | quote }}
+            {{- else }}
+            - name: INDUHUB_DRIVER_INSTANCE_ID
+              value: {{ .Values.collector.instanceId | quote }}
+            {{- end }}
+            - name: INDUHUB_INTERNAL_MQTT_BROKER
+              value: {{ default "induhub-mosquitto" .Values.collector.mqttBroker | quote }}
+            - name: INDUHUB_INTERNAL_MQTT_PORT
+              value: {{ default 1883 .Values.collector.mqttPort | quote }}
+            - name: INDUHUB_INTERNAL_MQTT_USERNAME
+              value: induhub-platform
+            - name: INDUHUB_INTERNAL_MQTT_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: induhub-secrets
+                  key: mqtt-password
+            {{- if .Values.collector.buffer.enabled }}
+            - name: INDUHUB_COLLECTOR_BUFFER_PATH
+              value: /var/lib/induhub-collector/buffer.sqlite3
+            - name: INDUHUB_COLLECTOR_BUFFER_MAX_BYTES
+              value: {{ default 10737418240 .Values.collector.buffer.maxBytes | quote }}
+            - name: INDUHUB_COLLECTOR_BUFFER_MAX_ROWS
+              value: {{ default 1000000 .Values.collector.buffer.maxRows | quote }}
+            {{- end }}
+          resources:
+            {{- toYaml .Values.collector.resources | nindent 12 }}
+          {{- if .Values.collector.buffer.enabled }}
+          volumeMounts:
+            - name: collector-buffer
+              mountPath: /var/lib/induhub-collector
+          {{- end }}
+      {{- if .Values.collector.buffer.enabled }}
+      volumes:
+        - name: collector-buffer
+          persistentVolumeClaim:
+            claimName: induhub-collector-buffer
+      {{- end }}
+      {{- with .Values.collector.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.collector.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+{{- end }}

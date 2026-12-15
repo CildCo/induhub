@@ -1,0 +1,54 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: induhub-mosquitto
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: induhub-mosquitto
+  template:
+    metadata:
+      labels:
+        app: induhub-mosquitto
+    spec:
+      containers:
+        - name: mosquitto
+          image: {{ .Values.mosquitto.image | quote }}
+          ports:
+            - name: mqtt
+              containerPort: 1883
+{{- if .Values.mtls.enabled }}
+            - name: mqtts
+              containerPort: {{ .Values.mtls.port }}
+{{- end }}
+          volumeMounts:
+            - name: config
+              mountPath: /mosquitto/config
+{{- if .Values.mtls.enabled }}
+            - name: mtls-certs
+              mountPath: /mosquitto/certs
+              readOnly: true
+{{- end }}
+          # Readiness always checks the password listener. When mTLS is on,
+          # the TLS port is an additional liveness check, not a replacement.
+          readinessProbe:
+            tcpSocket:
+              port: 1883
+{{- if .Values.mtls.enabled }}
+          livenessProbe:
+            tcpSocket:
+              port: {{ .Values.mtls.port }}
+{{- end }}
+      volumes:
+        - name: config
+          configMap:
+            name: induhub-mosquitto-config
+{{- if .Values.mtls.enabled }}
+        # 0440: the broker reads these files as a non-root user, so the pod
+        # must provide a compatible fsGroup (or run with a matching group).
+        - name: mtls-certs
+          secret:
+            secretName: {{ .Values.mtls.secretName }}
+            defaultMode: 0440
+{{- end }}

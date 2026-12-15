@@ -1,0 +1,8 @@
+{
+  "points": {
+    "temperature": "T01",
+    "humidity": "H01"
+  },
+  "device_code_path": "device_code",
+  "ts_path": "ts"
+}

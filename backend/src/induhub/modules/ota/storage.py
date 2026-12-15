@@ -1,0 +1,353 @@
+"""Filesystem storage for OTA uploads and packages.
+
+Paths are always built from server-generated identifiers.  Client-supplied
+names are never used as path components, and every component is validated so
+a stored path cannot escape the configured root.  An upload is written to a
+``.part`` file and only renamed to its final package path once it is complete,
+so a reader never observes a half-written artifact.
+
+Database rows hold *relative* stored paths (``packages/<tenant>/<id>.bin`` or
+``uploads/<uuid>.part``); :meth:`OtaStorage.resolve_stored` is the only way to
+turn one back into a filesystem path and rejects absolute paths, ``..``,
+backslash separators and symlink escapes.
+
+Concurrent appends to one upload are serialized with an OS file lock on the
+``.part`` file: ``fcntl.flock`` on POSIX and a mandatory byte-range lock via
+``msvcrt.locking`` on Windows.  The lock is advisory on POSIX and only applies
+to writers that use :meth:`OtaStorage.append`; it is held for the duration of
+the size check, write and fsync, so at most one writer can accept a given
+offset.
+
+HTTP Range support: callers translate suffix ranges and then use
+:meth:`OtaStorage.iter_range` for streaming.  Successful partial responses
+should carry :func:`content_range_header` and status 206; unsatisfiable
+ranges use status 416 and :func:`unsatisfied_range_header`.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import logging
+import os
+import re
+from collections.abc import Iterator
+from pathlib import Path
+
+from induhub.core.errors import AppError
+
+logger = logging.getLogger(__name__)
+
+MAX_CHUNK_BYTES = 8 * 1024 * 1024
+
+_COMPONENT = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
+_DRIVE_PREFIX = re.compile(r"^[A-Za-z]:")
+
+_UPLOAD_DIR = "uploads"
+_PACKAGE_DIR = "packages"
+
+
+def _safe_component(value: object, field: str) -> str:
+    """Return an identifier safe to use as one path component.
+
+    Only server-generated identifiers are accepted.  Dots, separators and
+    anything that could resolve outside the root are rejected outright.
+    """
+    text = str(value)
+    if not _COMPONENT.fullmatch(text):
+        raise ValueError(f"unsafe {field}: {value!r}")
+    return text
+
+
+def _artifact_missing() -> AppError:
+    return AppError("OTA_ARTIFACT_MISSING", "OTA 文件不存在", status_code=404)
+
+
+def _require_file(path: Path) -> int:
+    """Return the size of an existing artifact or raise a 404 AppError."""
+    try:
+        if not path.is_file():
+            raise _artifact_missing()
+        return path.stat().st_size
+    except FileNotFoundError:
+        raise _artifact_missing() from None
+
+
+def _validate_range(total: int, start: int, end: int) -> int:
+    """Validate an inclusive range and clamp its end to the last byte."""
+    if start < 0 or end < start or start >= total:
+        raise AppError(
+            "OTA_RANGE_INVALID",
+            "请求范围无效",
+            status_code=416,
+            details={"size": total},
+        )
+    return min(end, total - 1)
+
+
+def _lock_fd(fd: int) -> None:
+    if os.name == "nt":
+        import msvcrt
+
+        os.lseek(fd, 0, os.SEEK_SET)
+        msvcrt.locking(fd, msvcrt.LK_LOCK, 1)
+    else:
+        import fcntl
+
+        fcntl.flock(fd, fcntl.LOCK_EX)
+
+
+def _unlock_fd(fd: int) -> None:
+    if os.name == "nt":
+        import msvcrt
+
+        os.lseek(fd, 0, os.SEEK_SET)
+        msvcrt.locking(fd, msvcrt.LK_UNLCK, 1)
+    else:
+        import fcntl
+
+        fcntl.flock(fd, fcntl.LOCK_UN)
+
+
+def _fsync_directory(path: Path) -> None:
+    """Persist a directory entry after a rename; best-effort.
+
+    Windows and some network filesystems cannot fsync a directory.  The rename
+    itself is already atomic, so a failed directory fsync is logged rather than
+    failing the upload completion.
+    """
+    if os.name == "nt":
+        return
+    try:
+        fd = os.open(path, os.O_RDONLY)
+        try:
+            os.fsync(fd)
+        finally:
+            os.close(fd)
+    except OSError as exc:
+        logger.warning("OTA directory fsync failed for %s: %s", path, exc)
+
+
+def content_range_header(start: int, end: int, total: int) -> str:
+    """Build the ``Content-Range`` value for a 206 partial response."""
+    return f"bytes {start}-{end}/{total}"
+
+
+def unsatisfied_range_header(total: int) -> str:
+    """Build the ``Content-Range`` value for a 416 unsatisfied response."""
+    return f"bytes */{total}"
+
+
+class OtaStorage:
+    """Tenant-scoped artifact storage rooted at a single directory."""
+
+    def __init__(self, root: str | Path) -> None:
+        self.root = Path(root)
+
+    def ensure_ready(self) -> None:
+        """Create the storage root and the upload/package subdirectories."""
+        (self.root / _UPLOAD_DIR).mkdir(parents=True, exist_ok=True)
+        (self.root / _PACKAGE_DIR).mkdir(parents=True, exist_ok=True)
+
+    def resolve_stored(self, relative: str) -> Path:
+        """Resolve a stored relative path, rejecting anything outside the root.
+
+        Stored paths are generated by this class and use ``/`` separators.
+        Absolute paths, drive-letter paths, empty or dot components, ``..``,
+        backslashes and symlink escapes are all rejected.
+        """
+        text = str(relative)
+        if not text or "\x00" in text or "\\" in text:
+            raise ValueError(f"unsafe stored path: {relative!r}")
+        if text.startswith("/") or _DRIVE_PREFIX.match(text):
+            raise ValueError(f"absolute stored path: {relative!r}")
+        parts = text.split("/")
+        if any(part in ("", ".", "..") or ":" in part for part in parts):
+            raise ValueError(f"unsafe stored path: {relative!r}")
+        root = self.root.resolve()
+        resolved = self.root.joinpath(*parts).resolve()
+        if resolved == root or root not in resolved.parents:
+            raise ValueError(f"stored path escapes root: {relative!r}")
+        return resolved
+
+    def relative_upload_path(self, upload_id: str) -> str:
+        """Relative stored path of an upload session's in-progress file."""
+        component = _safe_component(upload_id, "upload_id")
+        return f"{_UPLOAD_DIR}/{component}.part"
+
+    def upload_path(self, upload_id: str) -> Path:
+        """Absolute filesystem path of the in-progress ``.part`` file."""
+        return self.resolve_stored(self.relative_upload_path(upload_id))
+
+    def relative_package_path(self, tenant_id: int, package_id: int) -> str:
+        """Relative stored path of a tenant's completed package artifact."""
+        tenant = _safe_component(tenant_id, "tenant_id")
+        package = _safe_component(package_id, "package_id")
+        return f"{_PACKAGE_DIR}/{tenant}/{package}.bin"
+
+    def package_path(self, tenant_id: int, package_id: int) -> Path:
+        """Absolute filesystem path of a tenant's package artifact."""
+        return self.resolve_stored(
+            self.relative_package_path(tenant_id, package_id)
+        )
+
+    def append(
+        self,
+        upload_id: str,
+        offset: int,
+        data: bytes,
+        max_bytes: int,
+    ) -> int:
+        """Append a chunk at ``offset`` and return the new durable size.
+
+        Resumption is only accepted at the current end of the file; a mismatch
+        is a conflict so a client can re-read its offset.  Both the per-chunk
+        bound and the configured total bound are enforced before any write.
+        The check/write/fsync sequence is serialized per upload by an OS file
+        lock, so concurrent writers cannot interleave bytes.
+        """
+        path = self.upload_path(upload_id)
+        if not isinstance(data, bytes):
+            data = bytes(data)
+        try:
+            # O_BINARY is required on Windows: without it the CRT translates
+            # "\n" to "\r\n", corrupting binary artifacts and offsets.
+            fd = os.open(path, os.O_RDWR | getattr(os, "O_BINARY", 0))
+        except FileNotFoundError:
+            raise AppError(
+                "OTA_UPLOAD_NOT_FOUND", "上传会话不存在", status_code=404
+            ) from None
+
+        try:
+            locked = False
+            try:
+                _lock_fd(fd)
+                locked = True
+                current = os.fstat(fd).st_size
+                if offset != current:
+                    raise AppError(
+                        "OTA_UPLOAD_OFFSET",
+                        "上传偏移不匹配",
+                        status_code=409,
+                        details={"expected": current, "received": offset},
+                    )
+                if len(data) > MAX_CHUNK_BYTES:
+                    raise AppError(
+                        "OTA_CHUNK_TOO_LARGE",
+                        f"单个上传分片不能超过 {MAX_CHUNK_BYTES} 字节",
+                        status_code=413,
+                        details={"max_chunk_bytes": MAX_CHUNK_BYTES},
+                    )
+                if current + len(data) > max_bytes:
+                    raise AppError(
+                        "OTA_TOO_LARGE",
+                        f"OTA 包大小超过上限 {max_bytes} 字节",
+                        status_code=413,
+                        details={"max_bytes": max_bytes, "current": current},
+                    )
+                os.lseek(fd, offset, os.SEEK_SET)
+                view = memoryview(data)
+                written = 0
+                while written < len(view):
+                    written += os.write(fd, view[written:])
+                os.fsync(fd)
+                return current + len(data)
+            finally:
+                if locked:
+                    _unlock_fd(fd)
+        finally:
+            os.close(fd)
+
+    def sha256_digest(self, relative: str) -> bytes:
+        """Return the raw 32-byte SHA-256 digest of a stored artifact."""
+        path = self.resolve_stored(relative)
+        _require_file(path)
+        digest = hashlib.sha256()
+        with path.open("rb") as handle:
+            for block in iter(lambda: handle.read(1024 * 1024), b""):
+                digest.update(block)
+        return digest.digest()
+
+    def sha256(self, relative: str) -> str:
+        """Return the lowercase hex SHA-256 of a stored artifact."""
+        return self.sha256_digest(relative).hex()
+
+    def size(self, relative: str) -> int:
+        return _require_file(self.resolve_stored(relative))
+
+    def move_upload_to_package(
+        self, upload_id: str, tenant_id: int, package_id: int
+    ) -> str:
+        """Atomically promote a completed upload and return its relative path.
+
+        The final directory entry is fsynced on POSIX so the rename survives a
+        crash; Windows does not expose directory fsync and is a no-op.
+        """
+        source = self.upload_path(upload_id)
+        if not source.is_file():
+            raise AppError(
+                "OTA_UPLOAD_NOT_FOUND", "上传会话不存在", status_code=404
+            )
+        relative = self.relative_package_path(tenant_id, package_id)
+        destination = self.resolve_stored(relative)
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        # Same filesystem under one root: rename is atomic, so the final name
+        # only ever appears with the complete artifact behind it.
+        os.replace(source, destination)
+        _fsync_directory(destination.parent)
+        return relative
+
+    def delete(self, relative: str) -> None:
+        """Remove a stored artifact if it exists; repeated calls are harmless."""
+        self.resolve_stored(relative).unlink(missing_ok=True)
+
+    def open_range(self, relative: str, start: int, end: int) -> bytes:
+        """Read inclusive byte range ``[start, end]``, capped at one chunk.
+
+        Intended for small/control reads.  Use :meth:`iter_range` for
+        streaming a larger span to an HTTP response.
+        """
+        path = self.resolve_stored(relative)
+        total = _require_file(path)
+        end = _validate_range(total, start, end)
+        if end - start + 1 > MAX_CHUNK_BYTES:
+            raise AppError(
+                "OTA_RANGE_TOO_LARGE",
+                f"单次读取不能超过 {MAX_CHUNK_BYTES} 字节",
+                status_code=413,
+                details={"max_chunk_bytes": MAX_CHUNK_BYTES},
+            )
+        with path.open("rb") as handle:
+            handle.seek(start)
+            return handle.read(end - start + 1)
+
+    def iter_range(
+        self,
+        relative: str,
+        start: int,
+        end: int,
+        chunk_size: int = MAX_CHUNK_BYTES,
+    ) -> Iterator[bytes]:
+        """Yield an inclusive byte range in blocks of at most 8 MiB.
+
+        Validation runs before the first block is yielded, so callers can
+        translate an :class:`AppError` (416) before starting the response.
+        """
+        if chunk_size <= 0:
+            raise ValueError("chunk_size must be positive")
+        block_size = min(chunk_size, MAX_CHUNK_BYTES)
+        path = self.resolve_stored(relative)
+        total = _require_file(path)
+        end = _validate_range(total, start, end)
+
+        def _generate() -> Iterator[bytes]:
+            remaining = end - start + 1
+            with path.open("rb") as handle:
+                handle.seek(start)
+                while remaining > 0:
+                    block = handle.read(min(block_size, remaining))
+                    if not block:
+                        return
+                    remaining -= len(block)
+                    yield block
+
+        return _generate()

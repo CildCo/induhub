@@ -1,0 +1,30 @@
+code: s7
+name: Siemens S7
+version: 1.0.0
+protocol: s7
+config_schema:
+  type: object
+  required: [ip_address, device_code]
+  properties:
+    ip_address:
+      type: string
+      description: "PLC IPv4 address."
+    rack_number:
+      type: integer
+      default: 0
+      minimum: 0
+      maximum: 7
+    slot_number:
+      type: integer
+      default: 1
+      minimum: 0
+      maximum: 31
+    plc_type:
+      type: string
+      default: "1200/1500"
+      enum: ["300/400", "1200/1500"]
+    device_code:
+      type: string
+      description: "Platform device code that receives the readings."
+capabilities: [poll, read]
+resources: {cpu: "100m", memory: "128Mi"}

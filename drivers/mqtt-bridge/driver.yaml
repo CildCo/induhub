@@ -1,0 +1,17 @@
+code: mqtt-bridge
+name: MQTT Bridge
+version: 1.0.0
+protocol: mqtt
+# Field mapping (mapping.json) is compiled into flow.json at build time; it is
+# not exposed as per-instance configuration until config-to-flow wiring exists.
+config_schema:
+  type: object
+  required: [broker, topic]
+  properties:
+    broker: {type: string}
+    port: {type: integer, default: 1883}
+    topic: {type: string}
+    username: {type: string}
+    interval: {type: integer, default: 60}
+capabilities: [subscribe, read]
+resources: {cpu: "100m", memory: "128Mi"}

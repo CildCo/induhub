@@ -1,0 +1,6 @@
+{
+  "points": {
+    "temperature": {"nodeId": "ns=3;s=Temperature", "datatype": "Double"},
+    "humidity": {"nodeId": "ns=3;s=Humidity", "datatype": "Double"}
+  }
+}

@@ -1,0 +1,267 @@
+[
+  {
+    "id": "0f1e2d3c4b5a69d1",
+    "type": "tab",
+    "label": "OPC UA Driver",
+    "disabled": false,
+    "info": "Polls OPC UA nodes with the OpcUa-Client readmultiple action and publishes normalized readings to iot.internal.readings. Build OPC UA request parses INDUHUB_OPCUA_NODE_IDS into bare node id strings (request order comes from that env array, not nodes.json); datatype is kept only as metadata for raw. The client emits the requested DataValue array on its third output in request order (output 1 emits one message per item), and Map OPC UA values unwraps each {value} item, skips non-numeric or bad-status points, and maps them to point codes. mapping.json (point -> point code) and nodes.json (point -> nodeId/datatype) are compiled into this flow. Anonymous access with SecurityPolicy/SecurityMode None only; username/password and certificate auth are a later task. A health timer reports connected/error and detects stale reads when no successful read has happened for more than two poll intervals. No credentials are stored in this flow: the internal broker credential lives in flows_cred.json under node id 0f1e2d3c4b5a6977. Host writes INDUHUB_OPCUA_ENDPOINT into the endpoint config node, validates the env point set against the compiled mapping, and exports INDUHUB_POLL_INTERVAL."
+  },
+  {
+    "id": "0f1e2d3c4b5a6991",
+    "type": "OpcUa-Endpoint",
+    "name": "OPC UA Server",
+    "endpoint": "${INDUHUB_OPCUA_ENDPOINT}",
+    "secpol": "None",
+    "secmode": "None",
+    "none": true,
+    "login": false
+  },
+  {
+    "id": "0f1e2d3c4b5a6992",
+    "type": "OpcUa-Client",
+    "z": "0f1e2d3c4b5a69d1",
+    "name": "Read OPC UA nodes",
+    "endpoint": "0f1e2d3c4b5a6991",
+    "action": "readmultiple",
+    "deadbandtype": "a",
+    "deadbandvalue": 1,
+    "time": 60,
+    "timeUnit": "s",
+    "certificate": "n",
+    "localfile": "",
+    "localkeyfile": "",
+    "securitymode": "None",
+    "securitypolicy": "None",
+    "useTransport": false,
+    "maxChunkCount": 1,
+    "maxMessageSize": 8192,
+    "receiveBufferSize": 8192,
+    "sendBufferSize": 8192,
+    "setstatusandtime": false,
+    "keepsessionalive": true,
+    "applicationName": "",
+    "applicationUri": "",
+    "x": 350,
+    "y": 100,
+    "wires": [
+      [],
+      [],
+      [
+        "0f1e2d3c4b5a69d4"
+      ]
+    ]
+  },
+  {
+    "id": "0f1e2d3c4b5a69d2",
+    "type": "inject",
+    "z": "0f1e2d3c4b5a69d1",
+    "name": "Poll timer",
+    "props": [
+      {
+        "p": "payload"
+      }
+    ],
+    "repeat": 60,
+    "crontab": "",
+    "once": true,
+    "onceDelay": "5",
+    "topic": "",
+    "payload": "",
+    "payloadType": "date",
+    "x": 150,
+    "y": 100,
+    "wires": [
+      [
+        "0f1e2d3c4b5a69d3"
+      ]
+    ]
+  },
+  {
+    "id": "0f1e2d3c4b5a69d3",
+    "type": "function",
+    "z": "0f1e2d3c4b5a69d1",
+    "name": "Build OPC UA request",
+    "func": "const raw = env.get(\"INDUHUB_OPCUA_NODE_IDS\");\nif (typeof raw !== \"string\" || !raw.trim()) {\n    node.warn(\"INDUHUB_OPCUA_NODE_IDS must be set\");\n    throw new Error(\"missing OPC UA node ids\");\n}\nlet config;\ntry {\n    config = JSON.parse(raw);\n} catch (err) {\n    throw new Error(\"INDUHUB_OPCUA_NODE_IDS is not valid JSON\");\n}\nif (!Array.isArray(config) || config.length === 0) {\n    throw new Error(\"INDUHUB_OPCUA_NODE_IDS must be a non-empty JSON array\");\n}\nconst payload = [];\nconst pointOrder = [];\nconst nodeMap = {};\nconst seen = {};\nconfig.forEach(function (entry, index) {\n    if (entry === null || typeof entry !== \"object\" || Array.isArray(entry)) {\n        throw new Error(\"OPC UA node entry \" + index + \" must be an object\");\n    }\n    const point = entry.point;\n    const nodeId = entry.nodeId;\n    const datatype = entry.datatype;\n    if (typeof point !== \"string\" || !point.trim()) {\n        throw new Error(\"OPC UA node entry \" + index + \" missing point\");\n    }\n    if (typeof nodeId !== \"string\" || !nodeId.trim()) {\n        throw new Error(\"OPC UA node entry \" + index + \" missing nodeId\");\n    }\n    if (typeof datatype !== \"string\" || !datatype.trim()) {\n        throw new Error(\"OPC UA node entry \" + index + \" missing datatype\");\n    }\n    if (seen[point]) {\n        throw new Error(\"duplicate OPC UA point \" + point);\n    }\n    seen[point] = true;\n    pointOrder.push(point);\n    nodeMap[point] = { nodeId: nodeId.trim(), datatype: datatype.trim() };\n    payload.push(nodeId.trim());\n});\nmsg.action = \"readmultiple\";\nmsg.topic = \"readmultiple\";\nmsg.payload = payload;\nmsg.pointOrder = pointOrder;\nmsg.nodeMap = nodeMap;\nreturn msg;",
+    "outputs": 1,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "x": 380,
+    "y": 100,
+    "wires": [
+      [
+        "0f1e2d3c4b5a6992"
+      ]
+    ]
+  },
+  {
+    "id": "0f1e2d3c4b5a69d4",
+    "type": "function",
+    "z": "0f1e2d3c4b5a69d1",
+    "name": "Map OPC UA values",
+    "func": "const rawValues = msg.payload;\nif (!Array.isArray(rawValues)) {\n    throw new Error(\"OPC UA payload is not an array\");\n}\nif (rawValues.length === 0) {\n    throw new Error(\"OPC UA payload is empty\");\n}\n\nconst nodePoints = {\"temperature\":{\"nodeId\":\"ns=3;s=Temperature\",\"datatype\":\"Double\"},\"humidity\":{\"nodeId\":\"ns=3;s=Humidity\",\"datatype\":\"Double\"}};\nconst points = {\"temperature\":\"T01\",\"humidity\":\"H01\"};\nconst deviceCodePath = \"device_code\";\nconst tsPath = \"ts\";\n\nlet activeNodeMap;\nif (msg.nodeMap !== null && typeof msg.nodeMap === \"object\" && !Array.isArray(msg.nodeMap)) {\n    activeNodeMap = msg.nodeMap;\n} else {\n    activeNodeMap = nodePoints;\n}\nconst nodeFields = Object.keys(activeNodeMap);\nif (nodeFields.length === 0) {\n    throw new Error(\"mapping has no points\");\n}\nif (rawValues.length !== nodeFields.length) {\n    throw new Error(\"OPC UA payload length does not match configured points\");\n}\nlet order;\nif (Array.isArray(msg.pointOrder)) {\n    if (msg.pointOrder.length !== rawValues.length) {\n        throw new Error(\"OPC UA point order does not match payload\");\n    }\n    order = msg.pointOrder;\n} else {\n    order = nodeFields;\n}\n\nconst tenantId = Number(env.get(\"INDUHUB_DRIVER_TENANT_ID\"));\nconst instanceId = Number(env.get(\"INDUHUB_DRIVER_INSTANCE_ID\"));\nif (!Number.isInteger(tenantId) || !Number.isInteger(instanceId)) {\n    node.warn(\"INDUHUB_DRIVER_TENANT_ID and INDUHUB_DRIVER_INSTANCE_ID must be set\");\n    throw new Error(\"driver tenant and instance ids must be set\");\n}\n\nconst configuredCode = env.get(\"INDUHUB_OPCUA_DEVICE_CODE\");\nconst deviceCode = typeof configuredCode === \"string\" ? configuredCode.trim() : \"\";\nif (!deviceCode) {\n    node.warn(\"INDUHUB_OPCUA_DEVICE_CODE must be set\");\n    throw new Error(\"missing device code\");\n}\n\nfunction unwrapValue(item) {\n    let value = item;\n    if (value !== null && typeof value === \"object\") {\n        if (Object.prototype.hasOwnProperty.call(value, \"value\")) {\n            value = value.value;\n        }\n        if (value !== null && typeof value === \"object\" && Object.prototype.hasOwnProperty.call(value, \"value\")) {\n            value = value.value;\n        }\n    }\n    return value;\n}\n\nfunction statusIsBad(item) {\n    if (item === null || typeof item !== \"object\") {\n        return false;\n    }\n    const status = item.statusCode;\n    if (status === undefined || status === null) {\n        return false;\n    }\n    if (typeof status === \"object\") {\n        if (typeof status.isGoodish === \"function\") {\n            try {\n                return status.isGoodish() === false;\n            } catch (err) {\n                return false;\n            }\n        }\n        const numeric = typeof status.value === \"number\" ? status.value : null;\n        if (numeric !== null) {\n            return (numeric & 0x80000000) !== 0;\n        }\n        return false;\n    }\n    if (typeof status === \"number\") {\n        return (status & 0x80000000) !== 0;\n    }\n    return false;\n}\n\nconst data = { device_code: deviceCode, ts: new Date().toISOString() };\nconst rawByField = {};\nlet validValues = 0;\norder.forEach(function (field, index) {\n    if (!Object.prototype.hasOwnProperty.call(points, field)) {\n        throw new Error(\"OPC UA point \" + field + \" has no mapping\");\n    }\n    const item = rawValues[index];\n    if (statusIsBad(item)) {\n        node.warn(\"OPC UA status is bad for \" + field + \", skipping\");\n        return;\n    }\n    const value = unwrapValue(item);\n    if (typeof value !== \"number\" || !Number.isFinite(value)) {\n        node.warn(\"OPC UA value is non-numeric for \" + field + \", skipping\");\n        return;\n    }\n    data[field] = value;\n    const definition = activeNodeMap[field];\n    if (!definition || typeof definition !== \"object\") {\n        throw new Error(\"OPC UA point \" + field + \" has no node config\");\n    }\n    rawByField[field] = { nodeId: definition.nodeId || null, datatype: definition.datatype || null };\n    validValues += 1;\n});\nif (validValues === 0) {\n    throw new Error(\"no valid OPC UA values\");\n}\n\nfunction getPath(object, path) {\n    if (path === undefined || path === null || path === \"\") {\n        return object;\n    }\n    return String(path).split(\".\").reduce(function (current, part) {\n        if (current === null || current === undefined) {\n            return undefined;\n        }\n        return current[part];\n    }, object);\n}\n\nconst dataDeviceCode = getPath(data, deviceCodePath);\nif (typeof dataDeviceCode !== \"string\" || !dataDeviceCode) {\n    throw new Error(\"missing device code\");\n}\nconst ts = getPath(data, tsPath) || new Date().toISOString();\nconst readings = [];\nObject.keys(points).forEach(function (field) {\n    const value = getPath(data, field);\n    if (value === undefined || value === null) {\n        return;\n    }\n    readings.push({\n        payload: {\n            tenant_id: tenantId,\n            driver_instance_id: instanceId,\n            device_code: dataDeviceCode,\n            point_code: points[field],\n            ts: ts,\n            value: value,\n            quality: \"GOOD\",\n            raw: rawByField[field] || { field: field }\n        }\n    });\n});\nif (readings.length === 0) {\n    throw new Error(\"mapping has no points\");\n}\n\nconst previousStatus = flow.get(\"lastPollStatus\");\nflow.set(\"lastSuccessfulReadAt\", Date.now());\nflow.set(\"lastPollStatus\", \"connected\");\nflow.set(\"lastPollError\", null);\nconst health = [];\nif (previousStatus !== \"connected\") {\n    health.push({\n        payload: {\n            driver_instance_id: instanceId,\n            status: \"connected\",\n            metrics: { interval: Number(env.get(\"INDUHUB_POLL_INTERVAL\")) || 60 }\n        }\n    });\n}\nreturn [readings, health];",
+    "outputs": 2,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "x": 650,
+    "y": 100,
+    "wires": [
+      [
+        "0f1e2d3c4b5a69d5"
+      ],
+      [
+        "0f1e2d3c4b5a69d8"
+      ]
+    ]
+  },
+  {
+    "id": "0f1e2d3c4b5a69d5",
+    "type": "mqtt out",
+    "z": "0f1e2d3c4b5a69d1",
+    "name": "Publish internal readings",
+    "topic": "iot.internal.readings",
+    "qos": "1",
+    "retain": "false",
+    "respTopic": "",
+    "contentType": "",
+    "userProps": "",
+    "correl": "",
+    "expiry": "",
+    "broker": "0f1e2d3c4b5a6977",
+    "x": 960,
+    "y": 100,
+    "wires": []
+  },
+  {
+    "id": "0f1e2d3c4b5a69d6",
+    "type": "inject",
+    "z": "0f1e2d3c4b5a69d1",
+    "name": "Health timer",
+    "props": [
+      {
+        "p": "payload"
+      }
+    ],
+    "repeat": 60,
+    "crontab": "",
+    "once": true,
+    "onceDelay": "5",
+    "topic": "",
+    "payload": "",
+    "payloadType": "date",
+    "x": 150,
+    "y": 220,
+    "wires": [
+      [
+        "0f1e2d3c4b5a69d7"
+      ]
+    ]
+  },
+  {
+    "id": "0f1e2d3c4b5a69d7",
+    "type": "function",
+    "z": "0f1e2d3c4b5a69d1",
+    "name": "Build health from last poll",
+    "func": "const instanceId = Number(env.get(\"INDUHUB_DRIVER_INSTANCE_ID\"));\nif (!Number.isInteger(instanceId) || instanceId <= 0) {\n    node.warn(\"INDUHUB_DRIVER_INSTANCE_ID must be set\");\n    return null;\n}\nconst intervalSeconds = Number(env.get(\"INDUHUB_POLL_INTERVAL\")) || 60;\nconst now = Date.now();\nlet firstHealthAt = Number(flow.get(\"firstHealthAt\"));\nif (!Number.isFinite(firstHealthAt) || firstHealthAt <= 0) {\n    firstHealthAt = now;\n    flow.set(\"firstHealthAt\", firstHealthAt);\n}\nconst lastSuccessfulReadAt = Number(flow.get(\"lastSuccessfulReadAt\"));\nconst hasSuccessfulRead = Number.isFinite(lastSuccessfulReadAt) && lastSuccessfulReadAt > 0;\nconst staleAfterMs = 2 * intervalSeconds * 1000;\nconst reference = hasSuccessfulRead ? lastSuccessfulReadAt : firstHealthAt;\nif (now - reference > staleAfterMs) {\n    const message = \"超过 2 个轮询周期未成功读取 OPC UA 节点\".slice(0, 512);\n    flow.set(\"lastPollStatus\", \"error\");\n    flow.set(\"lastPollError\", message);\n    msg.payload = {\n        driver_instance_id: instanceId,\n        status: \"error\",\n        last_error: message,\n        metrics: { interval: intervalSeconds }\n    };\n    return msg;\n}\nconst status = flow.get(\"lastPollStatus\") || \"connected\";\nmsg.payload = {\n    driver_instance_id: instanceId,\n    status: status,\n    metrics: { interval: intervalSeconds }\n};\nif (status === \"error\") {\n    msg.payload.last_error = flow.get(\"lastPollError\") || \"poll failed\";\n}\nreturn msg;",
+    "outputs": 1,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "x": 380,
+    "y": 220,
+    "wires": [
+      [
+        "0f1e2d3c4b5a69d8"
+      ]
+    ]
+  },
+  {
+    "id": "0f1e2d3c4b5a69d8",
+    "type": "mqtt out",
+    "z": "0f1e2d3c4b5a69d1",
+    "name": "Publish driver health",
+    "topic": "iot.internal.driver-health",
+    "qos": "1",
+    "retain": "false",
+    "respTopic": "",
+    "contentType": "",
+    "userProps": "",
+    "correl": "",
+    "expiry": "",
+    "broker": "0f1e2d3c4b5a6977",
+    "x": 960,
+    "y": 220,
+    "wires": []
+  },
+  {
+    "id": "0f1e2d3c4b5a69d9",
+    "type": "catch",
+    "z": "0f1e2d3c4b5a69d1",
+    "name": "Poll errors",
+    "scope": [
+      "0f1e2d3c4b5a69d3",
+      "0f1e2d3c4b5a69d4"
+    ],
+    "uncaught": false,
+    "x": 150,
+    "y": 320,
+    "wires": [
+      [
+        "0f1e2d3c4b5a69da"
+      ]
+    ]
+  },
+  {
+    "id": "0f1e2d3c4b5a69da",
+    "type": "function",
+    "z": "0f1e2d3c4b5a69d1",
+    "name": "Build error health",
+    "func": "const instanceId = Number(env.get(\"INDUHUB_DRIVER_INSTANCE_ID\"));\nif (!Number.isInteger(instanceId) || instanceId <= 0) {\n    return null;\n}\nconst reason = msg.error && msg.error.message ? String(msg.error.message) : \"poll failed\";\nconst truncated = reason.slice(0, 512);\nflow.set(\"lastPollStatus\", \"error\");\nflow.set(\"lastPollError\", truncated);\nmsg.payload = {\n    driver_instance_id: instanceId,\n    status: \"error\",\n    last_error: truncated,\n    metrics: { interval: Number(env.get(\"INDUHUB_POLL_INTERVAL\")) || 60 }\n};\nreturn msg;",
+    "outputs": 1,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "x": 370,
+    "y": 320,
+    "wires": [
+      [
+        "0f1e2d3c4b5a69d8"
+      ]
+    ]
+  },
+  {
+    "id": "0f1e2d3c4b5a6977",
+    "type": "mqtt-broker",
+    "name": "Internal broker",
+    "broker": "${INDUHUB_INTERNAL_MQTT_BROKER}",
+    "port": "${INDUHUB_INTERNAL_MQTT_PORT}",
+    "clientid": "${INDUHUB_INTERNAL_MQTT_CLIENT_ID}",
+    "autoConnect": true,
+    "usetls": false,
+    "protocolVersion": "4",
+    "keepalive": "60",
+    "cleansession": true,
+    "birthTopic": "",
+    "birthQos": "0",
+    "birthPayload": "",
+    "birthMsg": {},
+    "closeTopic": "",
+    "closeQos": "0",
+    "closePayload": "",
+    "closeMsg": {},
+    "willTopic": "",
+    "willQos": "0",
+    "willPayload": "",
+    "willMsg": {},
+    "sessionExpiry": ""
+  }
+]

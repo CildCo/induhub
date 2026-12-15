@@ -1,0 +1,188 @@
+image:
+  api: induhub/api:0.1.0
+  web: induhub/web:0.1.0
+  worker: induhub/api:0.1.0
+  pullPolicy: IfNotPresent
+
+# Replica counts for the stateless workloads. The API, web and worker
+# Deployments roll with maxUnavailable=0/maxSurge=1 and keep a
+# PodDisruptionBudget with minAvailable=1 while they run more than one pod.
+# mqtt-worker stays at 1 because it holds a single broker subscription;
+# driver hosts are per-instance workloads and also stay at 1.
+replicas:
+  api: 2
+  web: 2
+  worker: 2
+  mqttWorker: 1
+
+postgresql:
+  image: timescale/timescaledb:2.17.2-pg16
+  storage: 20Gi
+  database: induhub
+  username: induhub
+
+# Optional scheduled PostgreSQL backup. When enabled, a CronJob runs
+# `pg_dump -Fc` against the `induhub-postgresql` Service and writes the
+# archive to a ReadWriteOnce PVC inside the cluster. This is a daily logical
+# backup, not WAL archiving: there is no point-in-time recovery, and the
+# dumps share the cluster's failure domain until an operator copies them out.
+# `image` defaults to `postgresql.image`, so `pg_dump` always matches the
+# server version. The CronJob runs as uid/gid 999 (the `postgres` user in the
+# Debian-based image); override the rendered securityContext when pointing
+# `image` at an image with a different user.
+backup:
+  enabled: false
+  # Evaluated in the kube-controller-manager timezone (UTC on most clusters):
+  # 02:17 every day.
+  schedule: "17 2 * * *"
+  retentionDays: 7
+  size: 20Gi
+  image: ""
+
+mosquitto:
+  image: iegomez/mosquitto-go-auth:2.0.0
+
+# Opt-in mutual-TLS listener. When enabled, Mosquitto terminates TLS on
+# `port`, requires a client certificate signed by `caKey`, and uses the
+# certificate CN as the MQTT username. The password listener (1883) stays
+# ClusterIP-only in every configuration. Requires x509.enabled so the API can
+# issue the certificates the broker trusts.
+mtls:
+  enabled: false
+  # Existing Secret in the release namespace; never rendered by this chart.
+  # Mounted with defaultMode 0440; the broker runs non-root and needs a
+  # compatible fsGroup (or matching group) to read it.
+  secretName: induhub-mtls
+  caKey: ca.crt
+  certKey: server.crt
+  keyKey: server.key
+  port: 8883
+  # ClusterIP keeps mTLS broker traffic internal; set LoadBalancer/NodePort
+  # only when external devices must reach 8883 directly.
+  serviceType: ClusterIP
+  networkPolicy:
+    enabled: true
+
+# Operator-provided CA used by the API to sign device certificates. The same
+# CA certificate is trusted by the mTLS listener. The Secret must already
+# exist in the release namespace; this chart never creates it. The API CA
+# volume uses defaultMode 0440 and assumes the API container runs as root;
+# tighten the mode together with a non-root securityContext if that changes.
+x509:
+  enabled: false
+  secretName: induhub-ca
+  certKey: ca.crt
+  keyKey: ca.key
+  # Optional Secret key holding the CA private-key passphrase.
+  passwordKey: ""
+  defaultDays: 365
+
+# OTA artifact storage. Enable after creating the signing-key Secret and a
+# storage class that supports the configured access mode.
+ota:
+  enabled: false
+  storageSize: 20Gi
+  storageClass: ""
+  accessMode: ReadWriteOnce
+  signingKeySecret: induhub-ota
+  signingKey: signing.key
+  maxBytes: 536870912
+
+# Optional SMTP settings for email notification channels. When host is empty,
+# email channels can be created but sending returns a clear 503/failure.
+smtp:
+  host: ""
+  port: 587
+  username: ""
+  from: ""
+  starttls: true
+
+collector:
+  enabled: false
+  instanceId: ""
+  instances: ""
+  requireInstanceToken: true
+  buffer:
+    enabled: true
+    size: 10Gi
+    storageClass: ""
+    maxBytes: 10737418240
+    maxRows: 1000000
+  apiUrl: http://induhub-api:8000/api/v1
+  mqttBroker: induhub-mosquitto
+  mqttPort: 1883
+  resources:
+    requests:
+      cpu: 100m
+      memory: 128Mi
+    limits:
+      cpu: 500m
+      memory: 512Mi
+  nodeSelector: {}
+  tolerations: []
+
+driverHost:
+  enabled: false
+  # static | bundle
+  mode: static
+  # Create one Deployment/Service/PVC per custom driver instance.
+  perInstance: false
+  editor:
+    enabled: true
+    username: induhub
+    password: ""
+    # Break-glass local credential; platform accounts are the default.
+    localFallback: false
+  # http-pull | mqtt-bridge | modbus-tcp | opcua | s7 (static mode)
+  package: http-pull
+  apiUrl: http://induhub-api:8000
+  image: induhub/driver-host:0.1.0
+  tenantId: ""
+  instanceId: ""
+  httpPullUrl: ""
+  httpPullHeaders: ""
+  interval: 60
+  pollInterval: 60
+  mqttBroker: induhub-mosquitto
+  mqttPort: 1883
+  mqttClientId: ""
+  # Custom Node-RED driver spool, shared by all custom flows on the host.
+  persistence:
+    enabled: true
+    size: 2Gi
+    storageClass: ""
+    existingClaim: ""
+  buffer:
+    bytes: 67108864
+    files: 20000
+  # Extra protocol env entries, e.g. INDUHUB_MODBUS_HOST or INDUHUB_OPCUA_ENDPOINT.
+  extraEnv: []
+  resources:
+    requests:
+      cpu: 100m
+      memory: 128Mi
+    limits:
+      cpu: 500m
+      memory: 512Mi
+  nodeSelector: {}
+  tolerations: []
+
+env:
+  timezone: Asia/Shanghai
+  corsOrigins:
+    - https://induhub.example.com
+
+ingress:
+  enabled: false
+  host: induhub.example.com
+
+secrets:
+  jwtSecret: ""
+  postgresPassword: ""
+  mqttPassword: ""
+  # Optional: falls back to an HKDF key derived from jwtSecret.
+  channelSecret: ""
+  # Optional: only needed when smtp.username is set.
+  smtpPassword: ""
+  # Optional: generated when empty; must stay stable to read stored configs.
+  configKey: ""

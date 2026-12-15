@@ -1,0 +1,37 @@
+{{- if and .Values.mtls.enabled .Values.mtls.networkPolicy.enabled }}
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: induhub-mosquitto
+spec:
+  podSelector:
+    matchLabels:
+      app: induhub-mosquitto
+  policyTypes:
+    - Ingress
+  ingress:
+    # Plaintext password listener: platform pods only. This is the control that
+    # keeps CN-only certificate auth off any externally reachable listener.
+    - from:
+        - podSelector:
+            matchLabels:
+              app: induhub-api
+        - podSelector:
+            matchLabels:
+              app: induhub-worker
+        - podSelector:
+            matchLabels:
+              app: induhub-mqtt-worker
+        - podSelector:
+            matchLabels:
+              app: induhub-driver-host
+      ports:
+        - protocol: TCP
+          port: 1883
+    # mTLS listener: open to any client. External devices connect here; the
+    # broker still verifies the client certificate against the CA. Enforcement
+    # of this rule depends on the cluster CNI implementing NetworkPolicy.
+    - ports:
+        - protocol: TCP
+          port: {{ .Values.mtls.port }}
+{{- end }}

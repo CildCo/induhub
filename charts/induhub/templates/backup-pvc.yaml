@@ -1,0 +1,15 @@
+{{- if .Values.backup.enabled }}
+# ReadWriteOnce: only one backup or restore pod may mount this volume at a
+# time. The CronJob uses concurrencyPolicy Forbid so scheduled runs do not
+# overlap; a manual restore pod must wait for any running backup job.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: induhub-backup
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: {{ .Values.backup.size }}
+{{- end }}

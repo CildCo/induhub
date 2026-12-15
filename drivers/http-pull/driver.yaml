@@ -1,0 +1,13 @@
+code: http-pull
+name: HTTP Pull
+version: 1.0.0
+protocol: http
+config_schema:
+  type: object
+  required: [url]
+  properties:
+    url: {type: string}
+    interval: {type: integer, default: 60}
+    headers: {type: object}
+capabilities: [poll, read]
+resources: {cpu: "100m", memory: "128Mi"}

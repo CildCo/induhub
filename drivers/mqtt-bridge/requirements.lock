@@ -1,0 +1,9 @@
+# MQTT Bridge driver dependency lock
+#
+runtime: node-red 4.0.9
+# The driver host pins the exact Node-RED 4.0.9 patch line; this package
+# records that patch line so the reference driver never floats to a new minor.
+# Core-only statement: this package uses only nodes bundled with Node-RED:
+#   inject, mqtt in, mqtt out, function, mqtt-broker
+# Third-party node packages: none. There are no package entries to lock and
+# no runtime `npm install` is performed.

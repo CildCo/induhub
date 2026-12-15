@@ -1,0 +1,37 @@
+{{- if .Values.driverHost.perInstance }}
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: induhub-control
+  labels:
+    app: induhub-control
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: induhub-driver-hosts
+  labels:
+    app: induhub-control
+rules:
+  - apiGroups: ["apps"]
+    resources: ["deployments"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+  - apiGroups: [""]
+    resources: ["services", "persistentvolumeclaims"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: induhub-driver-hosts
+  labels:
+    app: induhub-control
+subjects:
+  - kind: ServiceAccount
+    name: induhub-control
+    namespace: {{ .Release.Namespace }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: induhub-driver-hosts
+{{- end }}

@@ -1,0 +1,17 @@
+{{- if and .Values.collector.enabled .Values.collector.buffer.enabled }}
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: induhub-collector-buffer
+  labels:
+    app: induhub-collector
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: {{ default "10Gi" .Values.collector.buffer.size }}
+  {{- with .Values.collector.buffer.storageClass }}
+  storageClassName: {{ . | quote }}
+  {{- end }}
+{{- end }}

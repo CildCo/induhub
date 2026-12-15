@@ -1,0 +1,236 @@
+[
+  {
+    "id": "0f1e2d3c4b5a69c1",
+    "type": "tab",
+    "label": "Modbus TCP Driver",
+    "disabled": false,
+    "info": "Polls holding registers from a Modbus TCP server and publishes normalized readings to iot.internal.readings. The modbus-read contrib node polls on its own rate and emits the register array on msg.payload (the raw response is on msg.responseBuffer); the entrypoint substitutes the PLC host, port, unit id, start address, quantity and poll interval because contrib nodes do not evaluate environment placeholders for those fields. mapping.json (field -> point code) and registers.json (register offset/scale/unit) are compiled into this flow. A health timer reports connected/error and detects stale reads when no register mapping has succeeded for more than two poll intervals. No credentials are stored in this flow: the internal broker credential lives in flows_cred.json under node id 0f1e2d3c4b5a6977."
+  },
+  {
+    "id": "0f1e2d3c4b5a6990",
+    "type": "modbus-client",
+    "name": "Modbus TCP PLC",
+    "clienttype": "tcp",
+    "bufferCommands": true,
+    "stateLogEnabled": false,
+    "queueLogEnabled": false,
+    "failureLogEnabled": true,
+    "tcpHost": "${INDUHUB_MODBUS_HOST}",
+    "tcpPort": "${INDUHUB_MODBUS_PORT}",
+    "tcpType": "DEFAULT",
+    "serialPort": "/dev/ttyUSB0",
+    "serialType": "RTU-BUFFERD",
+    "serialBaudrate": "9600",
+    "serialDatabits": "8",
+    "serialStopbits": "1",
+    "serialParity": "none",
+    "serialConnectionDelay": "100",
+    "serialAsciiResponseStartDelimiter": "0x3A",
+    "unit_id": "${INDUHUB_MODBUS_UNIT}",
+    "commandDelay": "1",
+    "clientTimeout": "1000",
+    "reconnectOnTimeout": true,
+    "reconnectTimeout": "2000",
+    "parallelUnitIdsAllowed": true
+  },
+  {
+    "id": "0f1e2d3c4b5a69c2",
+    "type": "modbus-read",
+    "z": "0f1e2d3c4b5a69c1",
+    "name": "Read holding registers",
+    "topic": "",
+    "showStatusActivities": false,
+    "logIOActivities": false,
+    "showErrors": true,
+    "showWarnings": true,
+    "unitid": "${INDUHUB_MODBUS_UNIT}",
+    "dataType": "HoldingRegister",
+    "adr": "${INDUHUB_MODBUS_START}",
+    "quantity": "${INDUHUB_MODBUS_QUANTITY}",
+    "rate": "${INDUHUB_POLL_INTERVAL}",
+    "rateUnit": "s",
+    "delayOnStart": true,
+    "startDelayTime": "1",
+    "server": "0f1e2d3c4b5a6990",
+    "useIOFile": false,
+    "ioFile": "",
+    "useIOForPayload": false,
+    "emptyMsgOnFail": false,
+    "x": 350,
+    "y": 100,
+    "wires": [
+      [
+        "0f1e2d3c4b5a69c3"
+      ],
+      []
+    ]
+  },
+  {
+    "id": "0f1e2d3c4b5a69c3",
+    "type": "function",
+    "z": "0f1e2d3c4b5a69c1",
+    "name": "Map registers",
+    "func": "const rawValues = msg.payload;\nif (!Array.isArray(rawValues)) {\n    throw new Error(\"register payload is not an array\");\n}\nif (rawValues.length === 0) {\n    throw new Error(\"register payload is empty\");\n}\n\nconst byteOrder = String(env.get(\"INDUHUB_MODBUS_BYTE_ORDER\") || \"big\").toLowerCase();\nconst littleEndian = byteOrder === \"little\";\nconst registers = rawValues.map(function (entry) {\n    if (typeof entry !== \"number\" || !Number.isInteger(entry) || entry < 0 || entry > 0xFFFF) {\n        throw new Error(\"register value is not a UInt16\");\n    }\n    return littleEndian ? ((entry & 0xff) << 8) | (entry >> 8) : entry;\n});\n\nconst registerPoints = {\"temperature\":{\"offset\":0,\"scale\":0.1,\"unit\":\"°C\"},\"humidity\":{\"offset\":1,\"scale\":0.1,\"unit\":\"%\"}};\nconst points = {\"temperature\":\"T01\",\"humidity\":\"H01\"};\nconst deviceCodePath = \"device_code\";\nconst tsPath = \"ts\";\nconst startAddress = Number(env.get(\"INDUHUB_MODBUS_START\")) || 0;\n\nconst tenantId = Number(env.get(\"INDUHUB_DRIVER_TENANT_ID\"));\nconst instanceId = Number(env.get(\"INDUHUB_DRIVER_INSTANCE_ID\"));\nif (!Number.isInteger(tenantId) || !Number.isInteger(instanceId)) {\n    node.warn(\"INDUHUB_DRIVER_TENANT_ID and INDUHUB_DRIVER_INSTANCE_ID must be set\");\n    throw new Error(\"driver tenant and instance ids must be set\");\n}\n\nconst configuredCode = env.get(\"INDUHUB_MODBUS_DEVICE_CODE\");\nconst deviceCode = typeof configuredCode === \"string\" ? configuredCode.trim() : \"\";\nif (!deviceCode) {\n    node.warn(\"INDUHUB_MODBUS_DEVICE_CODE must be set\");\n    throw new Error(\"missing device code\");\n}\n\nconst data = { device_code: deviceCode, ts: new Date().toISOString() };\nconst fields = Object.keys(registerPoints);\nif (fields.length === 0) {\n    throw new Error(\"mapping has no points\");\n}\nconst rawByField = {};\nfields.forEach(function (field) {\n    const definition = registerPoints[field] || {};\n    const offset = Number(definition.offset);\n    if (!Number.isInteger(offset) || offset < 0) {\n        throw new Error(\"invalid register offset for \" + field);\n    }\n    if (offset >= registers.length) {\n        throw new Error(\"register offset out of range for \" + field);\n    }\n    const scale = definition.scale === undefined || definition.scale === null ? 1 : Number(definition.scale);\n    if (!Number.isFinite(scale)) {\n        throw new Error(\"invalid scale for \" + field);\n    }\n    data[field] = Math.round(registers[offset] * scale * 1000) / 1000;\n    rawByField[field] = { register: startAddress + offset, unit: definition.unit || null };\n});\n\nfunction getPath(object, path) {\n    if (path === undefined || path === null || path === \"\") {\n        return object;\n    }\n    return String(path).split(\".\").reduce(function (current, part) {\n        if (current === null || current === undefined) {\n            return undefined;\n        }\n        return current[part];\n    }, object);\n}\n\nconst dataDeviceCode = getPath(data, deviceCodePath);\nif (typeof dataDeviceCode !== \"string\" || !dataDeviceCode) {\n    throw new Error(\"missing device code\");\n}\nconst ts = getPath(data, tsPath) || new Date().toISOString();\nconst readings = [];\nObject.keys(points).forEach(function (field) {\n    const value = getPath(data, field);\n    if (value === undefined || value === null) {\n        return;\n    }\n    readings.push({\n        payload: {\n            tenant_id: tenantId,\n            driver_instance_id: instanceId,\n            device_code: dataDeviceCode,\n            point_code: points[field],\n            ts: ts,\n            value: value,\n            quality: \"GOOD\",\n            raw: rawByField[field] || { field: field }\n        }\n    });\n});\nif (readings.length === 0) {\n    throw new Error(\"mapping has no points\");\n}\n\nconst previousStatus = flow.get(\"lastPollStatus\");\nflow.set(\"lastSuccessfulReadAt\", Date.now());\nflow.set(\"lastPollStatus\", \"connected\");\nflow.set(\"lastPollError\", null);\nconst health = [];\nif (previousStatus !== \"connected\") {\n    health.push({\n        payload: {\n            driver_instance_id: instanceId,\n            status: \"connected\",\n            metrics: { interval: Number(env.get(\"INDUHUB_POLL_INTERVAL\")) || 60 }\n        }\n    });\n}\nreturn [readings, health];",
+    "outputs": 2,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "x": 650,
+    "y": 100,
+    "wires": [
+      [
+        "0f1e2d3c4b5a69c4"
+      ],
+      [
+        "0f1e2d3c4b5a69c7"
+      ]
+    ]
+  },
+  {
+    "id": "0f1e2d3c4b5a69c4",
+    "type": "mqtt out",
+    "z": "0f1e2d3c4b5a69c1",
+    "name": "Publish internal readings",
+    "topic": "iot.internal.readings",
+    "qos": "1",
+    "retain": "false",
+    "respTopic": "",
+    "contentType": "",
+    "userProps": "",
+    "correl": "",
+    "expiry": "",
+    "broker": "0f1e2d3c4b5a6977",
+    "x": 960,
+    "y": 100,
+    "wires": []
+  },
+  {
+    "id": "0f1e2d3c4b5a69c5",
+    "type": "inject",
+    "z": "0f1e2d3c4b5a69c1",
+    "name": "Health timer",
+    "props": [
+      {
+        "p": "payload"
+      }
+    ],
+    "repeat": 60,
+    "crontab": "",
+    "once": true,
+    "onceDelay": "5",
+    "topic": "",
+    "payload": "",
+    "payloadType": "date",
+    "x": 150,
+    "y": 220,
+    "wires": [
+      [
+        "0f1e2d3c4b5a69c6"
+      ]
+    ]
+  },
+  {
+    "id": "0f1e2d3c4b5a69c6",
+    "type": "function",
+    "z": "0f1e2d3c4b5a69c1",
+    "name": "Build health from last poll",
+    "func": "const instanceId = Number(env.get(\"INDUHUB_DRIVER_INSTANCE_ID\"));\nif (!Number.isInteger(instanceId) || instanceId <= 0) {\n    node.warn(\"INDUHUB_DRIVER_INSTANCE_ID must be set\");\n    return null;\n}\nconst intervalSeconds = Number(env.get(\"INDUHUB_POLL_INTERVAL\")) || 60;\nconst now = Date.now();\nlet firstHealthAt = Number(flow.get(\"firstHealthAt\"));\nif (!Number.isFinite(firstHealthAt) || firstHealthAt <= 0) {\n    firstHealthAt = now;\n    flow.set(\"firstHealthAt\", firstHealthAt);\n}\nconst lastSuccessfulReadAt = Number(flow.get(\"lastSuccessfulReadAt\"));\nconst hasSuccessfulRead = Number.isFinite(lastSuccessfulReadAt) && lastSuccessfulReadAt > 0;\nconst staleAfterMs = 2 * intervalSeconds * 1000;\nconst reference = hasSuccessfulRead ? lastSuccessfulReadAt : firstHealthAt;\nif (now - reference > staleAfterMs) {\n    const message = \"超过 2 个轮询周期未成功读取寄存器\".slice(0, 512);\n    flow.set(\"lastPollStatus\", \"error\");\n    flow.set(\"lastPollError\", message);\n    msg.payload = {\n        driver_instance_id: instanceId,\n        status: \"error\",\n        last_error: message,\n        metrics: { interval: intervalSeconds }\n    };\n    return msg;\n}\nconst status = flow.get(\"lastPollStatus\") || \"connected\";\nmsg.payload = {\n    driver_instance_id: instanceId,\n    status: status,\n    metrics: { interval: intervalSeconds }\n};\nif (status === \"error\") {\n    msg.payload.last_error = flow.get(\"lastPollError\") || \"poll failed\";\n}\nreturn msg;",
+    "outputs": 1,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "x": 380,
+    "y": 220,
+    "wires": [
+      [
+        "0f1e2d3c4b5a69c7"
+      ]
+    ]
+  },
+  {
+    "id": "0f1e2d3c4b5a69c7",
+    "type": "mqtt out",
+    "z": "0f1e2d3c4b5a69c1",
+    "name": "Publish driver health",
+    "topic": "iot.internal.driver-health",
+    "qos": "1",
+    "retain": "false",
+    "respTopic": "",
+    "contentType": "",
+    "userProps": "",
+    "correl": "",
+    "expiry": "",
+    "broker": "0f1e2d3c4b5a6977",
+    "x": 960,
+    "y": 220,
+    "wires": []
+  },
+  {
+    "id": "0f1e2d3c4b5a69c8",
+    "type": "catch",
+    "z": "0f1e2d3c4b5a69c1",
+    "name": "Poll errors",
+    "scope": [
+      "0f1e2d3c4b5a69c2",
+      "0f1e2d3c4b5a69c3"
+    ],
+    "uncaught": false,
+    "x": 150,
+    "y": 320,
+    "wires": [
+      [
+        "0f1e2d3c4b5a69c9"
+      ]
+    ]
+  },
+  {
+    "id": "0f1e2d3c4b5a69c9",
+    "type": "function",
+    "z": "0f1e2d3c4b5a69c1",
+    "name": "Build error health",
+    "func": "const instanceId = Number(env.get(\"INDUHUB_DRIVER_INSTANCE_ID\"));\nif (!Number.isInteger(instanceId) || instanceId <= 0) {\n    return null;\n}\nconst reason = msg.error && msg.error.message ? String(msg.error.message) : \"poll failed\";\nconst truncated = reason.slice(0, 512);\nflow.set(\"lastPollStatus\", \"error\");\nflow.set(\"lastPollError\", truncated);\nmsg.payload = {\n    driver_instance_id: instanceId,\n    status: \"error\",\n    last_error: truncated,\n    metrics: { interval: Number(env.get(\"INDUHUB_POLL_INTERVAL\")) || 60 }\n};\nreturn msg;",
+    "outputs": 1,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "x": 370,
+    "y": 320,
+    "wires": [
+      [
+        "0f1e2d3c4b5a69c7"
+      ]
+    ]
+  },
+  {
+    "id": "0f1e2d3c4b5a6977",
+    "type": "mqtt-broker",
+    "name": "Internal broker",
+    "broker": "${INDUHUB_INTERNAL_MQTT_BROKER}",
+    "port": "${INDUHUB_INTERNAL_MQTT_PORT}",
+    "clientid": "${INDUHUB_INTERNAL_MQTT_CLIENT_ID}",
+    "autoConnect": true,
+    "usetls": false,
+    "protocolVersion": "4",
+    "keepalive": "60",
+    "cleansession": true,
+    "birthTopic": "",
+    "birthQos": "0",
+    "birthPayload": "",
+    "birthMsg": {},
+    "closeTopic": "",
+    "closeQos": "0",
+    "closePayload": "",
+    "closeMsg": {},
+    "willTopic": "",
+    "willQos": "0",
+    "willPayload": "",
+    "willMsg": {},
+    "sessionExpiry": ""
+  }
+]

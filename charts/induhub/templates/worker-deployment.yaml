@@ -1,0 +1,125 @@
+{{- $persistence := .Values.driverHost.persistence | default (dict) }}
+{{- $buffer := .Values.driverHost.buffer | default (dict) }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: induhub-worker
+spec:
+  replicas: {{ .Values.replicas.worker }}
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
+  selector:
+    matchLabels:
+      app: induhub-worker
+  template:
+    metadata:
+      labels:
+        app: induhub-worker
+    spec:
+      terminationGracePeriodSeconds: 30
+      {{- if .Values.driverHost.perInstance }}
+      serviceAccountName: induhub-control
+      {{- end }}
+      affinity:
+        podAntiAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              podAffinityTerm:
+                labelSelector:
+                  matchLabels:
+                    app: induhub-worker
+                topologyKey: kubernetes.io/hostname
+      initContainers:
+        - name: migrate
+          image: {{ .Values.image.api | quote }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: ["python", "-m", "induhub.migrate"]
+          env:
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: induhub-secrets
+                  key: postgres-password
+            - name: INDUHUB_DATABASE_URL
+              value: "postgresql+psycopg://{{ .Values.postgresql.username }}:$(POSTGRES_PASSWORD)@induhub-postgresql:5432/{{ .Values.postgresql.database }}"
+            - name: INDUHUB_CONFIG_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: induhub-secrets
+                  key: config-key
+      containers:
+        - name: worker
+          image: {{ .Values.image.worker | quote }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: ["python", "-m", "induhub.worker.main"]
+          env:
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: induhub-secrets
+                  key: postgres-password
+            - name: INDUHUB_DATABASE_URL
+              value: "postgresql+psycopg://{{ .Values.postgresql.username }}:$(POSTGRES_PASSWORD)@induhub-postgresql:5432/{{ .Values.postgresql.database }}"
+            - name: INDUHUB_CONFIG_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: induhub-secrets
+                  key: config-key
+            {{- if .Values.driverHost.perInstance }}
+            - name: INDUHUB_DRIVER_HOST_PER_INSTANCE
+              value: "true"
+            - name: INDUHUB_DRIVER_HOST_IMAGE
+              value: {{ .Values.driverHost.image | quote }}
+            - name: INDUHUB_DRIVER_HOST_NAMESPACE
+              value: {{ .Release.Namespace | quote }}
+            - name: INDUHUB_DRIVER_HOST_API_URL
+              value: {{ default "http://induhub-api:8000" .Values.driverHost.apiUrl | quote }}
+            - name: INDUHUB_DRIVER_HOST_MQTT_BROKER
+              value: {{ .Values.driverHost.mqttBroker | quote }}
+            - name: INDUHUB_DRIVER_HOST_MQTT_PORT
+              value: {{ .Values.driverHost.mqttPort | quote }}
+            - name: INDUHUB_DRIVER_HOST_STORAGE_SIZE
+              value: {{ default "2Gi" $persistence.size | quote }}
+            - name: INDUHUB_DRIVER_HOST_EDITOR_ENABLED
+              value: {{ default true .Values.driverHost.editor.enabled | quote }}
+            - name: INDUHUB_DRIVER_HOST_EDITOR_USER
+              value: {{ default "induhub" .Values.driverHost.editor.username | quote }}
+            - name: INDUHUB_DRIVER_HOST_BUFFER_BYTES
+              value: {{ default 67108864 $buffer.bytes | quote }}
+            - name: INDUHUB_DRIVER_HOST_BUFFER_FILES
+              value: {{ default 20000 $buffer.files | quote }}
+            {{- end }}
+            - name: INDUHUB_JWT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: induhub-secrets
+                  key: jwt-secret
+            - name: INDUHUB_CHANNEL_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: induhub-secrets
+                  key: channel-secret
+                  optional: true
+            {{- if .Values.smtp.host }}
+            - name: INDUHUB_SMTP_HOST
+              value: {{ .Values.smtp.host | quote }}
+            - name: INDUHUB_SMTP_PORT
+              value: {{ .Values.smtp.port | int | quote }}
+            - name: INDUHUB_SMTP_FROM
+              value: {{ .Values.smtp.from | quote }}
+            - name: INDUHUB_SMTP_STARTTLS
+              value: {{ .Values.smtp.starttls | quote }}
+            {{- if .Values.smtp.username }}
+            - name: INDUHUB_SMTP_USERNAME
+              value: {{ .Values.smtp.username | quote }}
+            - name: INDUHUB_SMTP_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: induhub-secrets
+                  key: smtp-password
+                  optional: true
+            {{- end }}
+            {{- end }}

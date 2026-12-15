@@ -1,0 +1,68 @@
+{
+  "protocol": "mqtt",
+  "nodes": [
+    {
+      "type": "tab",
+      "label": "parity-mqtt",
+      "wires": 0
+    },
+    {
+      "type": "mqtt-broker",
+      "name": "External broker",
+      "port": "1883",
+      "broker": "192.0.2.14",
+      "wires": 0
+    },
+    {
+      "type": "mqtt in",
+      "name": "External MQTT in",
+      "topic": "plant/a",
+      "qos": "1",
+      "broker": "c7b0f119268405e6",
+      "wires": 1
+    },
+    {
+      "type": "function",
+      "name": "Map MQTT values",
+      "wires": 1
+    },
+    {
+      "type": "mqtt out",
+      "name": "Publish readings",
+      "topic": "iot.internal.readings",
+      "qos": "1",
+      "broker": "induhub-mosquitto",
+      "wires": 0
+    },
+    {
+      "type": "inject",
+      "name": "Health timer",
+      "topic": "",
+      "repeat": "30",
+      "wires": 1
+    },
+    {
+      "type": "function",
+      "name": "Build health",
+      "wires": 1
+    },
+    {
+      "type": "catch",
+      "name": "Catch errors",
+      "wires": 1
+    },
+    {
+      "type": "function",
+      "name": "Build error health",
+      "wires": 1
+    },
+    {
+      "type": "mqtt out",
+      "name": "Publish health",
+      "topic": "iot.internal.driver-health",
+      "qos": "1",
+      "broker": "induhub-mosquitto",
+      "wires": 0
+    }
+  ]
+}

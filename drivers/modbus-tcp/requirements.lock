@@ -1,0 +1,40 @@
+# Modbus TCP driver dependency lock
+#
+runtime: node-red 4.0.9
+# The driver host pins the exact Node-RED 4.0.9 patch line (built with the
+# Node 22 variant nodered/node-red:4.0.9-22 because the contrib package
+# requires it); this package records that patch line so it never floats.
+#
+# Third-party node package (installed only at image build time):
+#   node-red-contrib-modbus 5.20.0
+#   License: BSD-3-Clause
+#   Source: https://github.com/BiancoRoyal/node-red-contrib-modbus
+#
+# Node runtime requirement (enforced at build time):
+#   node-red-contrib-modbus 5.20.0 declares engines.node >= 22, and its
+#   bson 7.x dependency declares >= 20.19.0. The host default base image
+#   nodered/node-red:4.0.9 uses Node 20. Build this package with the Node 22
+#   variant of the same pinned Node-RED patch release:
+#     --build-arg NODE_RED_IMAGE=nodered/node-red:4.0.9-22
+#   The extras install runs npm with --engine-strict, so an incompatible base
+#   image fails the build instead of only printing a warning.
+#   Verify on a real build that the selected tag exists; if it does not, use
+#   the closest Node 22 variant of 4.0.9 and record the substitution.
+#
+# Build-time network: the build must reach the npm registry and the
+# @openp4nr/modbus-serial tarball URL that the package depends on. Nothing is
+# downloaded at runtime.
+#
+# Transitive dependency integrity (deferred): this lock records the direct
+# contrib package only. A full lockfile with integrity hashes for the
+# transitive tree is tracked for Task 4/5.
+#
+# Build with:
+#   --build-arg DRIVER_PACKAGE=modbus-tcp \
+#   --build-arg NODE_RED_IMAGE=nodered/node-red:4.0.9-22 \
+#   --build-arg EXTRA_NPM_PACKAGES="node-red-contrib-modbus@5.20.0"
+#
+# Core Node-RED nodes used: inject, function, mqtt out, mqtt-broker
+# Contrib nodes used: modbus-client, modbus-read
+# There is no runtime `npm install`; packages are installed into
+# /opt/driver-extra during the image build and loaded via settings.js nodesDir.

@@ -1,0 +1,143 @@
+{{- if .Values.driverHost.enabled }}
+{{- $mode := default "static" .Values.driverHost.mode }}
+{{- $persistence := .Values.driverHost.persistence | default (dict) }}
+{{- $persistenceEnabled := true }}
+{{- if hasKey $persistence "enabled" }}{{ $persistenceEnabled = $persistence.enabled }}{{ end }}
+{{- $persistenceExisting := $persistence.existingClaim | default "" }}
+{{- $buffer := .Values.driverHost.buffer | default (dict) }}
+{{- if ne $mode "bundle" }}
+{{- $_ := required "driverHost.tenantId is required" .Values.driverHost.tenantId }}
+{{- $_ := required "driverHost.instanceId is required" .Values.driverHost.instanceId }}
+{{- if eq (default "http-pull" .Values.driverHost.package) "http-pull" }}
+{{- $_ := required "driverHost.httpPullUrl is required for the http-pull package" .Values.driverHost.httpPullUrl }}
+{{- end }}
+{{- end }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: induhub-driver-host
+  labels:
+    app: induhub-driver-host
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: induhub-driver-host
+  template:
+    metadata:
+      labels:
+        app: induhub-driver-host
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        fsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: driver-host
+          image: {{ .Values.driverHost.image | quote }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+          env:
+            - name: INDUHUB_HOST_MODE
+              value: {{ $mode | quote }}
+            {{- if ne $mode "bundle" }}
+            - name: INDUHUB_TENANT_ID
+              value: {{ .Values.driverHost.tenantId | quote }}
+            - name: INDUHUB_DRIVER_INSTANCE_ID
+              value: {{ .Values.driverHost.instanceId | quote }}
+            {{- end }}
+            {{- if and (ne $mode "bundle") (eq (default "http-pull" .Values.driverHost.package) "http-pull") }}
+            - name: INDUHUB_HTTP_PULL_URL
+              value: {{ .Values.driverHost.httpPullUrl | quote }}
+            {{- with .Values.driverHost.httpPullHeaders }}
+            - name: INDUHUB_HTTP_PULL_HEADERS
+              value: {{ . | quote }}
+            {{- end }}
+            - name: INDUHUB_HTTP_PULL_INTERVAL
+              value: {{ .Values.driverHost.interval | quote }}
+            {{- else }}
+            - name: INDUHUB_POLL_INTERVAL
+              value: {{ default .Values.driverHost.interval .Values.driverHost.pollInterval | quote }}
+            {{- end }}
+            - name: INDUHUB_INTERNAL_MQTT_BROKER
+              value: {{ .Values.driverHost.mqttBroker | quote }}
+            - name: INDUHUB_INTERNAL_MQTT_PORT
+              value: {{ .Values.driverHost.mqttPort | quote }}
+            - name: INDUHUB_INTERNAL_MQTT_CLIENT_ID
+              value: {{ .Values.driverHost.mqttClientId | default (printf "induhub-collector-%v" (default "host" .Values.driverHost.instanceId)) | quote }}
+            - name: INDUHUB_COLLECTOR_OWNER
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
+            - name: INDUHUB_CUSTOM_BUFFER_BYTES
+              value: {{ default 67108864 $buffer.bytes | quote }}
+            - name: INDUHUB_CUSTOM_BUFFER_FILES
+              value: {{ default 20000 $buffer.files | quote }}
+            - name: INDUHUB_INTERNAL_MQTT_USERNAME
+              value: induhub-platform
+            - name: INDUHUB_INTERNAL_MQTT_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: induhub-secrets
+                  key: mqtt-password
+            - name: INDUHUB_API_URL
+              value: {{ default "http://induhub-api:8000" .Values.driverHost.apiUrl | quote }}
+            {{- if eq $mode "bundle" }}
+            - name: INDUHUB_COLLECTOR_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: induhub-secrets
+                  key: collector-token
+            {{- end }}
+            {{- if .Values.driverHost.editor.enabled }}
+            - name: INDUHUB_RED_EDITOR
+              value: "1"
+            - name: INDUHUB_RED_EDITOR_USER
+              value: {{ default "induhub" .Values.driverHost.editor.username | quote }}
+            {{- if .Values.driverHost.editor.localFallback }}
+            - name: INDUHUB_RED_EDITOR_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: induhub-secrets
+                  key: driver-editor-password
+            - name: INDUHUB_RED_EDITOR_LOCAL_FALLBACK
+              value: "1"
+            {{- end }}
+            {{- end }}
+            {{- with .Values.driverHost.extraEnv }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+          volumeMounts:
+            - name: data
+              mountPath: /data
+          resources:
+            {{- toYaml .Values.driverHost.resources | nindent 12 }}
+      volumes:
+        - name: data
+          {{- if $persistenceExisting }}
+          persistentVolumeClaim:
+            claimName: {{ $persistenceExisting | quote }}
+          {{- else if $persistenceEnabled }}
+          persistentVolumeClaim:
+            claimName: induhub-driver-host-data
+          {{- else }}
+          emptyDir: {}
+          {{- end }}
+      {{- with .Values.driverHost.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.driverHost.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+{{- end }}

@@ -1,0 +1,15 @@
+{{- if .Values.ota.enabled }}
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: induhub-ota-storage
+spec:
+  accessModes:
+    - {{ .Values.ota.accessMode }}
+  resources:
+    requests:
+      storage: {{ .Values.ota.storageSize }}
+  {{- with .Values.ota.storageClass }}
+  storageClassName: {{ . | quote }}
+  {{- end }}
+{{- end }}

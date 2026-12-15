@@ -1,0 +1,83 @@
+{
+  "protocol": "opcua",
+  "nodes": [
+    {
+      "type": "tab",
+      "label": "parity-opcua",
+      "wires": 0
+    },
+    {
+      "type": "OpcUa-Endpoint",
+      "name": "parity-opcua",
+      "endpoint": "opc.tcp://192.0.2.12:4840",
+      "secpol": "None",
+      "secmode": "None",
+      "wires": 0
+    },
+    {
+      "type": "inject",
+      "name": "Poll timer",
+      "topic": "",
+      "repeat": "1.0",
+      "wires": 1
+    },
+    {
+      "type": "function",
+      "name": "Build OPC UA request",
+      "wires": 1
+    },
+    {
+      "type": "OpcUa-Client",
+      "name": "Read OPC UA nodes",
+      "endpoint": "18088e032219774d",
+      "securitymode": "None",
+      "securitypolicy": "None",
+      "action": "readmultiple",
+      "deadbandvalue": 1,
+      "wires": 3
+    },
+    {
+      "type": "function",
+      "name": "Map OPC UA values",
+      "wires": 1
+    },
+    {
+      "type": "mqtt out",
+      "name": "Publish readings",
+      "topic": "iot.internal.readings",
+      "qos": "1",
+      "broker": "induhub-mosquitto",
+      "wires": 0
+    },
+    {
+      "type": "inject",
+      "name": "Health timer",
+      "topic": "",
+      "repeat": "5",
+      "wires": 1
+    },
+    {
+      "type": "function",
+      "name": "Build health",
+      "wires": 1
+    },
+    {
+      "type": "catch",
+      "name": "Catch errors",
+      "wires": 1
+    },
+    {
+      "type": "function",
+      "name": "Build error health",
+      "wires": 1
+    },
+    {
+      "type": "mqtt out",
+      "name": "Publish health",
+      "topic": "iot.internal.driver-health",
+      "qos": "1",
+      "broker": "induhub-mosquitto",
+      "wires": 0
+    }
+  ]
+}

@@ -1,0 +1,81 @@
+name: Feature request
+description: Propose a new capability or an improvement to InduHub
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for the suggestion. Please describe the operational problem first,
+        then the proposed solution.
+
+        Do **not** include credentials, internal hostnames, IP addresses, account
+        names, or customer data.
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or use case
+      description: What are you trying to accomplish, and what makes it difficult today?
+      placeholder: Describe the role, workflow, and current workaround.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed solution
+      description: Describe the behavior you would like to see. Keep it implementation-agnostic where possible.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+      description: Other approaches, existing tools, or reasons the current behavior is insufficient.
+    validations:
+      required: false
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      description: Which part of the platform does this affect?
+      multiple: true
+      options:
+        - Device and product management
+        - Thing model and lifecycle
+        - Telemetry and shadow
+        - Commands
+        - Rules and alarms
+        - OTA and certificates
+        - Drivers and connectivity
+        - Dashboards
+        - Edge management
+        - Identity, permissions and audit
+        - Deployment and operations
+        - Documentation
+        - Other
+    validations:
+      required: true
+  - type: input
+    id: phase
+    attributes:
+      label: Related roadmap phase
+      description: Optional. If this maps to a phase in the master roadmap, name it.
+      placeholder: e.g. P2-5, or leave blank
+    validations:
+      required: false
+  - type: textarea
+    id: context
+    attributes:
+      label: Additional context
+      description: Mockups, references, constraints, or acceptance criteria using synthetic data only.
+    validations:
+      required: false
+  - type: checkboxes
+    id: confirmations
+    attributes:
+      label: Confirmations
+      options:
+        - label: I searched existing issues and did not find a duplicate.
+          required: true
+        - label: This request does not contain secrets, internal hosts, account names, or customer data.
+          required: true

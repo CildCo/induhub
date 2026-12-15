@@ -1,0 +1,81 @@
+{
+  "protocol": "s7",
+  "nodes": [
+    {
+      "type": "tab",
+      "label": "parity-s7",
+      "wires": 0
+    },
+    {
+      "type": "s7 endpoint",
+      "name": "parity-s7",
+      "address": "192.0.2.10",
+      "port": "102",
+      "rack": "0",
+      "slot": "1",
+      "cycletime": 1000,
+      "vartable": [
+        {
+          "name": "T01",
+          "addr": "DB1,REAL0"
+        },
+        {
+          "name": "T02",
+          "addr": "DB1,WORD4"
+        }
+      ],
+      "wires": 0
+    },
+    {
+      "type": "s7 in",
+      "name": "Read tags",
+      "mode": "all",
+      "diff": false,
+      "endpoint": "457f0cb3f489d674",
+      "wires": 1
+    },
+    {
+      "type": "function",
+      "name": "Map to internal readings",
+      "wires": 1
+    },
+    {
+      "type": "mqtt out",
+      "name": "Publish readings",
+      "topic": "iot.internal.readings",
+      "qos": "1",
+      "broker": "induhub-mosquitto",
+      "wires": 0
+    },
+    {
+      "type": "inject",
+      "name": "Health timer",
+      "topic": "",
+      "repeat": "5",
+      "wires": 1
+    },
+    {
+      "type": "function",
+      "name": "Build health",
+      "wires": 1
+    },
+    {
+      "type": "catch",
+      "name": "Catch errors",
+      "wires": 1
+    },
+    {
+      "type": "function",
+      "name": "Build error health",
+      "wires": 1
+    },
+    {
+      "type": "mqtt out",
+      "name": "Publish health",
+      "topic": "iot.internal.driver-health",
+      "qos": "1",
+      "broker": "induhub-mosquitto",
+      "wires": 0
+    }
+  ]
+}

@@ -1,0 +1,64 @@
+{{- if gt (int .Values.replicas.mqttWorker) 1 }}
+{{- fail "replicas.mqttWorker must stay 1: one consumer owns the internal MQTT subscription" }}
+{{- end }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: induhub-mqtt-worker
+spec:
+  replicas: {{ .Values.replicas.mqttWorker }}
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: induhub-mqtt-worker
+  template:
+    metadata:
+      labels:
+        app: induhub-mqtt-worker
+    spec:
+      initContainers:
+        - name: migrate
+          image: {{ .Values.image.api | quote }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: ["python", "-m", "induhub.migrate"]
+          env:
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: induhub-secrets
+                  key: postgres-password
+            - name: INDUHUB_DATABASE_URL
+              value: "postgresql+psycopg://{{ .Values.postgresql.username }}:$(POSTGRES_PASSWORD)@induhub-postgresql:5432/{{ .Values.postgresql.database }}"
+            - name: INDUHUB_CONFIG_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: induhub-secrets
+                  key: config-key
+      containers:
+        - name: mqtt-worker
+          image: {{ .Values.image.api | quote }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: ["python", "-m", "induhub.ingest.mqtt"]
+          env:
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: induhub-secrets
+                  key: postgres-password
+            - name: INDUHUB_DATABASE_URL
+              value: "postgresql+psycopg://{{ .Values.postgresql.username }}:$(POSTGRES_PASSWORD)@induhub-postgresql:5432/{{ .Values.postgresql.database }}"
+            - name: INDUHUB_CONFIG_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: induhub-secrets
+                  key: config-key
+            - name: INDUHUB_MQTT_HOST
+              value: induhub-mosquitto
+            - name: INDUHUB_MQTT_USERNAME
+              value: induhub-platform
+            - name: INDUHUB_MQTT_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: induhub-secrets
+                  key: mqtt-password

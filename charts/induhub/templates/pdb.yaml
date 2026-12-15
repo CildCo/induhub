@@ -1,0 +1,41 @@
+{{- /*
+PodDisruptionBudgets keep one pod of each multi-replica stateless workload
+available during voluntary disruptions such as node drains and upgrades. They
+are rendered only for workloads that actually run more than one replica; a
+single-replica workload would otherwise block its own node drain.
+*/ -}}
+{{- if gt (int .Values.replicas.api) 1 }}
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: induhub-api
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app: induhub-api
+{{- end }}
+{{- if gt (int .Values.replicas.web) 1 }}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: induhub-web
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app: induhub-web
+{{- end }}
+{{- if gt (int .Values.replicas.worker) 1 }}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: induhub-worker
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app: induhub-worker
+{{- end }}

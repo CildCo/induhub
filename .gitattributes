@@ -1,0 +1,9 @@
+# Keep artifacts consumed by Linux containers and JSON parsers on LF even on
+# Windows checkouts (the repository sets core.autocrlf=true).
+.gitattributes text eol=lf
+deploy/driver-host/* text eol=lf
+drivers/** text eol=lf
+scripts/mock_modbus_server.py text eol=lf
+backend/tests/test_driver_host_contract.py text eol=lf
+charts/induhub/values.yaml text eol=lf
+charts/induhub/templates/driver-host-deployment.yaml text eol=lf

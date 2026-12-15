@@ -1,0 +1,15 @@
+{{- if and .Values.driverHost.enabled .Values.driverHost.editor.enabled }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: induhub-driver-host
+  labels:
+    app: induhub-driver-host
+spec:
+  selector:
+    app: induhub-driver-host
+  ports:
+    - name: editor
+      port: 1880
+      targetPort: 1880
+{{- end }}

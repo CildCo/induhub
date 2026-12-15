@@ -1,0 +1,9 @@
+# HTTP Pull reference driver dependency lock
+#
+runtime: node-red 4.0.9
+# The host image pins the exact patch (nodered/node-red:4.0.9); this package
+# never floats to another minor or patch.
+# Core-only statement: this package uses only nodes bundled with Node-RED:
+#   inject, http request, function, mqtt out, mqtt-broker
+# Third-party node packages: none. There are no package entries to lock and
+# no runtime `npm install` is performed.

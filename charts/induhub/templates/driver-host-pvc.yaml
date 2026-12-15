@@ -1,0 +1,23 @@
+{{- if .Values.driverHost.enabled }}
+{{- $persistence := .Values.driverHost.persistence | default (dict) }}
+{{- $enabled := true }}
+{{- if hasKey $persistence "enabled" }}{{ $enabled = $persistence.enabled }}{{ end }}
+{{- $existing := $persistence.existingClaim | default "" }}
+{{- if and $enabled (not $existing) }}
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: induhub-driver-host-data
+  labels:
+    app: induhub-driver-host
+spec:
+  accessModes:
+    - ReadWriteOnce
+  {{- with $persistence.storageClass }}
+  storageClassName: {{ . | quote }}
+  {{- end }}
+  resources:
+    requests:
+      storage: {{ $persistence.size | default "2Gi" }}
+{{- end }}
+{{- end }}

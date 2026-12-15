@@ -1,0 +1,44 @@
+# OPC UA driver dependency lock
+#
+runtime: node-red 4.0.9
+# The driver host pins the exact Node-RED 4.0.9 patch line (built with the
+# Node 22 variant nodered/node-red:4.0.9-22 because the contrib package
+# requires it); this package records that patch line so it never floats.
+#
+# Third-party node package (installed only at image build time):
+#   node-red-contrib-opcua 0.2.355
+#   License: Apache-2.0
+#   Source: https://github.com/mikakaraila/node-red-contrib-opcua
+#
+# Node runtime requirement:
+#   node-red-contrib-opcua 0.2.355 declares engines.node >= 15, but it pins
+#   node-opcua 2.160.0 and node-opcua-crypto 4.16.0, which are exercised on the
+#   Node 22 line. Build this package with the Node 22 variant of the same pinned
+#   Node-RED patch release:
+#     --build-arg NODE_RED_IMAGE=nodered/node-red:4.0.9-22
+#   The extras install runs npm with --engine-strict, so an incompatible base
+#   image fails the build instead of only printing a warning.
+#   Verify on a real build that the selected tag exists; if it does not, use
+#   the closest Node 22 variant of 4.0.9 and record the substitution.
+#
+# Build-time network: the build must reach the npm registry and the node-opcua
+# dependency tarballs that the package depends on. Nothing is downloaded at
+# runtime.
+#
+# Security scope (this release): anonymous access with SecurityPolicy None and
+# SecurityMode None only. Username/password and certificate authentication are
+# a later task; the endpoint node is fixed to none:true and login:false.
+#
+# Transitive dependency integrity (deferred): this lock records the direct
+# contrib package only. A full lockfile with integrity hashes for the
+# transitive tree is tracked for a later task.
+#
+# Build with:
+#   --build-arg DRIVER_PACKAGE=opcua \
+#   --build-arg NODE_RED_IMAGE=nodered/node-red:4.0.9-22 \
+#   --build-arg EXTRA_NPM_PACKAGES="node-red-contrib-opcua@0.2.355"
+#
+# Core Node-RED nodes used: inject, function, mqtt out, mqtt-broker
+# Contrib nodes used: OpcUa-Client, OpcUa-Endpoint
+# There is no runtime `npm install`; packages are installed into
+# /opt/driver-extra during the image build and loaded via settings.js nodesDir.

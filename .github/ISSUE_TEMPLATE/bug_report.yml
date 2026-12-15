@@ -1,0 +1,69 @@
+name: Bug report
+description: Report a reproducible defect in InduHub
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting a defect. Please search existing issues first.
+
+        Do **not** include credentials, private keys, customer names, internal
+        hostnames, IP addresses, or production data. Redact logs before posting.
+        Security vulnerabilities must be reported privately as described in
+        SECURITY.md, not in a public issue.
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment
+      description: Version or commit, deployment method, components and browser/OS.
+      placeholder: |
+        InduHub version/commit:
+        Deployment: Docker Compose / Helm / local development
+        Database: PostgreSQL/TimescaleDB version
+        MQTT broker:
+        Browser/OS:
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Provide the smallest sequence that reliably triggers the defect.
+      placeholder: |
+        1. Sign in as ...
+        2. Open ...
+        3. Configure ...
+        4. Observe ...
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+      description: What did you expect to happen?
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual behavior
+      description: What happened instead? Include redacted error messages or logs.
+    validations:
+      required: true
+  - type: textarea
+    id: context
+    attributes:
+      label: Additional context
+      description: Related issues, workarounds, frequency, or screenshots using synthetic data only.
+    validations:
+      required: false
+  - type: checkboxes
+    id: confirmations
+    attributes:
+      label: Confirmations
+      options:
+        - label: I searched existing issues and did not find a duplicate.
+          required: true
+        - label: I removed secrets, internal hosts, account names, and customer data from this report.
+          required: true

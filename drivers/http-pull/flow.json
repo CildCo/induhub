@@ -1,0 +1,246 @@
+[
+  {
+    "id": "0f1e2d3c4b5a6971",
+    "type": "tab",
+    "label": "HTTP Pull Reference Driver",
+    "disabled": false,
+    "info": "Polls a JSON endpoint, maps fields to point codes and publishes normalized readings to iot.internal.readings. It also publishes connected/error health to iot.internal.driver-health on the poll interval and when a poll fails. URL, headers and tenant/instance identifiers come from environment variables; the poll interval defaults to 60 seconds and C2 may override it at deploy time. No credentials are stored in this flow."
+  },
+  {
+    "id": "0f1e2d3c4b5a6972",
+    "type": "inject",
+    "z": "0f1e2d3c4b5a6971",
+    "name": "Poll timer",
+    "props": [
+      {
+        "p": "payload"
+      }
+    ],
+    "repeat": 60,
+    "crontab": "",
+    "once": true,
+    "onceDelay": "2",
+    "topic": "",
+    "payload": "",
+    "payloadType": "date",
+    "x": 150,
+    "y": 100,
+    "wires": [
+      [
+        "0f1e2d3c4b5a6973"
+      ]
+    ]
+  },
+  {
+    "id": "0f1e2d3c4b5a6973",
+    "type": "function",
+    "z": "0f1e2d3c4b5a6971",
+    "name": "Configure request headers",
+    "func": "const headers = {\"Accept\": \"application/json\"};\nconst raw = env.get(\"INDUHUB_HTTP_PULL_HEADERS\");\nif (raw) {\n    try {\n        const configured = JSON.parse(raw);\n        if (configured && typeof configured === \"object\") {\n            Object.assign(headers, configured);\n        }\n    } catch (err) {\n        node.warn(\"INDUHUB_HTTP_PULL_HEADERS is not valid JSON\");\n    }\n}\nmsg.headers = headers;\nreturn msg;",
+    "outputs": 1,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "x": 370,
+    "y": 100,
+    "wires": [
+      [
+        "0f1e2d3c4b5a6974"
+      ]
+    ]
+  },
+  {
+    "id": "0f1e2d3c4b5a6974",
+    "type": "http request",
+    "z": "0f1e2d3c4b5a6971",
+    "name": "GET measurements",
+    "method": "GET",
+    "ret": "obj",
+    "paytoqs": "ignore",
+    "url": "${INDUHUB_HTTP_PULL_URL}",
+    "tls": "",
+    "persist": false,
+    "proxy": "",
+    "insecureHTTPParser": false,
+    "authType": "",
+    "senderr": true,
+    "headers": [],
+    "x": 590,
+    "y": 100,
+    "wires": [
+      [
+        "0f1e2d3c4b5a6975"
+      ]
+    ]
+  },
+  {
+    "id": "0f1e2d3c4b5a6975",
+    "type": "function",
+    "z": "0f1e2d3c4b5a6971",
+    "name": "Map to internal readings",
+    "func": "if (typeof msg.statusCode === \"number\" && (msg.statusCode < 200 || msg.statusCode > 299)) {\n    throw new Error(\"poll failed with HTTP \" + msg.statusCode);\n}\nconst data = msg.payload;\nif (!data || typeof data !== \"object\") {\n    node.warn(\"HTTP Pull payload is not an object\");\n    throw new Error(\"payload is not an object\");\n}\n\nfunction getPath(obj, path) {\n    if (path === undefined || path === null || path === \"\") {\n        return obj;\n    }\n    return String(path).split(\".\").reduce(function (current, part) {\n        if (current === null || current === undefined) {\n            return undefined;\n        }\n        return current[part];\n    }, obj);\n}\n\nconst points = {\"temperature\": \"T01\", \"humidity\": \"H01\"};\nconst deviceCodePath = \"deviceId\";\nconst tsPath = \"timestamp\";\nconst qualityPath = \"quality\";\n\nconst tenantId = Number(env.get(\"INDUHUB_DRIVER_TENANT_ID\"));\nconst instanceId = Number(env.get(\"INDUHUB_DRIVER_INSTANCE_ID\"));\nif (!Number.isInteger(tenantId) || !Number.isInteger(instanceId)) {\n    node.warn(\"INDUHUB_DRIVER_TENANT_ID and INDUHUB_DRIVER_INSTANCE_ID must be set\");\n    throw new Error(\"driver tenant and instance ids must be set\");\n}\n\nconst deviceCode = getPath(data, deviceCodePath);\nif (typeof deviceCode !== \"string\" || !deviceCode) {\n    node.warn(\"Missing device code at \" + deviceCodePath);\n    throw new Error(\"missing device code\");\n}\n\nlet ts = getPath(data, tsPath);\nif (typeof ts === \"number\") {\n    ts = new Date(ts).toISOString();\n} else if (typeof ts !== \"string\" || !ts) {\n    ts = new Date().toISOString();\n}\n\nconst quality = (qualityPath && getPath(data, qualityPath)) || \"GOOD\";\nconst readings = [];\nObject.keys(points).forEach(function (sourceField) {\n    const value = getPath(data, sourceField);\n    if (value === undefined || value === null) {\n        return;\n    }\n    readings.push({\n        payload: {\n            tenant_id: tenantId,\n            driver_instance_id: instanceId,\n            device_code: deviceCode,\n            point_code: points[sourceField],\n            ts: ts,\n            value: value,\n            quality: quality,\n            raw: { field: sourceField }\n        }\n    });\n});\nif (readings.length === 0) {\n    throw new Error(\"payload has no mapped points\");\n}\nflow.set(\"lastPollStatus\", \"connected\");\nflow.set(\"lastPollError\", null);\nreturn [readings, {\n    payload: {\n        driver_instance_id: instanceId,\n        status: \"connected\",\n        metrics: { interval: Number(env.get(\"INDUHUB_HTTP_PULL_INTERVAL\")) || 60 }\n    }\n}];",
+    "outputs": 2,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "x": 820,
+    "y": 100,
+    "wires": [
+      [
+        "0f1e2d3c4b5a6976"
+      ],
+      [
+        "0f1e2d3c4b5a6983"
+      ]
+    ]
+  },
+  {
+    "id": "0f1e2d3c4b5a6976",
+    "type": "mqtt out",
+    "z": "0f1e2d3c4b5a6971",
+    "name": "Publish internal readings",
+    "topic": "iot.internal.readings",
+    "qos": "1",
+    "retain": "false",
+    "respTopic": "",
+    "contentType": "",
+    "userProps": "",
+    "correl": "",
+    "expiry": "",
+    "broker": "0f1e2d3c4b5a6977",
+    "x": 1090,
+    "y": 100,
+    "wires": []
+  },
+  {
+    "id": "0f1e2d3c4b5a6981",
+    "type": "inject",
+    "z": "0f1e2d3c4b5a6971",
+    "name": "Health timer",
+    "props": [
+      {
+        "p": "payload"
+      }
+    ],
+    "repeat": 60,
+    "crontab": "",
+    "once": true,
+    "onceDelay": "5",
+    "topic": "",
+    "payload": "",
+    "payloadType": "date",
+    "x": 150,
+    "y": 220,
+    "wires": [
+      [
+        "0f1e2d3c4b5a6982"
+      ]
+    ]
+  },
+  {
+    "id": "0f1e2d3c4b5a6982",
+    "type": "function",
+    "z": "0f1e2d3c4b5a6971",
+    "name": "Build health from last poll",
+    "func": "const instanceId = Number(env.get(\"INDUHUB_DRIVER_INSTANCE_ID\"));\nif (!Number.isInteger(instanceId) || instanceId <= 0) {\n    node.warn(\"INDUHUB_DRIVER_INSTANCE_ID must be set\");\n    return null;\n}\nconst status = flow.get(\"lastPollStatus\") || \"connected\";\nmsg.payload = {\n    driver_instance_id: instanceId,\n    status: status,\n    metrics: { interval: Number(env.get(\"INDUHUB_HTTP_PULL_INTERVAL\")) || 60 }\n};\nif (status === \"error\") {\n    msg.payload.last_error = flow.get(\"lastPollError\") || \"poll failed\";\n}\nreturn msg;",
+    "outputs": 1,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "x": 380,
+    "y": 220,
+    "wires": [
+      [
+        "0f1e2d3c4b5a6983"
+      ]
+    ]
+  },
+  {
+    "id": "0f1e2d3c4b5a6983",
+    "type": "mqtt out",
+    "z": "0f1e2d3c4b5a6971",
+    "name": "Publish driver health",
+    "topic": "iot.internal.driver-health",
+    "qos": "1",
+    "retain": "false",
+    "respTopic": "",
+    "contentType": "",
+    "userProps": "",
+    "correl": "",
+    "expiry": "",
+    "broker": "0f1e2d3c4b5a6977",
+    "x": 1080,
+    "y": 220,
+    "wires": []
+  },
+  {
+    "id": "0f1e2d3c4b5a6984",
+    "type": "catch",
+    "z": "0f1e2d3c4b5a6971",
+    "name": "Poll errors",
+    "scope": [
+      "0f1e2d3c4b5a6974",
+      "0f1e2d3c4b5a6975"
+    ],
+    "uncaught": false,
+    "x": 150,
+    "y": 320,
+    "wires": [
+      [
+        "0f1e2d3c4b5a6985"
+      ]
+    ]
+  },
+  {
+    "id": "0f1e2d3c4b5a6985",
+    "type": "function",
+    "z": "0f1e2d3c4b5a6971",
+    "name": "Build error health",
+    "func": "const instanceId = Number(env.get(\"INDUHUB_DRIVER_INSTANCE_ID\"));\nif (!Number.isInteger(instanceId) || instanceId <= 0) {\n    return null;\n}\nconst reason = msg.error && msg.error.message ? String(msg.error.message) : \"poll failed\";\nconst truncated = reason.slice(0, 512);\nflow.set(\"lastPollStatus\", \"error\");\nflow.set(\"lastPollError\", truncated);\nmsg.payload = {\n    driver_instance_id: instanceId,\n    status: \"error\",\n    last_error: truncated,\n    metrics: { interval: Number(env.get(\"INDUHUB_HTTP_PULL_INTERVAL\")) || 60 }\n};\nreturn msg;",
+    "outputs": 1,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "x": 370,
+    "y": 320,
+    "wires": [
+      [
+        "0f1e2d3c4b5a6983"
+      ]
+    ]
+  },
+  {
+    "id": "0f1e2d3c4b5a6977",
+    "type": "mqtt-broker",
+    "name": "Internal broker",
+    "broker": "${INDUHUB_INTERNAL_MQTT_BROKER}",
+    "port": "${INDUHUB_INTERNAL_MQTT_PORT}",
+    "clientid": "${INDUHUB_INTERNAL_MQTT_CLIENT_ID}",
+    "autoConnect": true,
+    "usetls": false,
+    "protocolVersion": "4",
+    "keepalive": "60",
+    "cleansession": true,
+    "birthTopic": "",
+    "birthQos": "0",
+    "birthPayload": "",
+    "birthMsg": {},
+    "closeTopic": "",
+    "closeQos": "0",
+    "closePayload": "",
+    "closeMsg": {},
+    "willTopic": "",
+    "willQos": "0",
+    "willPayload": "",
+    "willMsg": {},
+    "sessionExpiry": ""
+  }
+]

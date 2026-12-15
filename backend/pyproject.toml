@@ -1,0 +1,62 @@
+[project]
+name = "induhub"
+version = "0.1.0"
+requires-python = ">=3.11"
+dependencies = [
+  "fastapi>=0.115,<1",
+  "uvicorn[standard]>=0.32,<1",
+  "sqlalchemy>=2.0,<3",
+  "pydantic>=2.9,<3",
+  "email-validator>=2.2,<3",
+  "pydantic-settings>=2.6,<3",
+  "alembic>=1.14,<2",
+  "psycopg[binary]>=3.2,<4",
+  "PyJWT>=2.10,<3",
+  "argon2-cffi>=23.1,<26",
+  "aiomqtt>=2.3,<3",
+  "httpx>=0.28,<1",
+  "PyYAML>=6,<7",
+  "cryptography>=42,<47",
+  "prometheus-client>=0.21,<1",
+  "asyncua>=1.1,<2",
+  "python-snap7>=3.7,<4",
+  "openpyxl>=3.1,<4",
+  "pysnmp>=7,<8",
+  "pycomm3>=1.2,<2",
+  "bacpypes3>=0.1,<0.2",
+  "c104>=2,<3",
+]
+
+[project.optional-dependencies]
+dev = [
+  "pytest>=8.3,<9",
+  "pytest-asyncio>=0.24,<1",
+  "paho-mqtt>=2.1,<3",
+  "ruff>=0.8,<1",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/induhub"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]
+asyncio_mode = "auto"
+# Driver packages each ship tests/test_mapping.py. This addopts applies when
+# pytest loads this config, for example when a backend path is among the args.
+# Driver-only runs must load it explicitly:
+#   pytest -c backend/pyproject.toml drivers/...
+addopts = "--import-mode=importlib"
+markers = ["integration: requires PostgreSQL or Mosquitto"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "RUF"]
+ignore = ["B008", "BLE001"]

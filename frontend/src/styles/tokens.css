@@ -1,0 +1,260 @@
+/* InduHub Bento design tokens.
+   Core palette, surfaces, spacing, elevation and type. Components consume
+   these variables instead of hard-coded colors so the shell stays consistent
+   and themes/density apply globally through classes on <html>. */
+:root {
+  /* Core palette */
+  --bg: #f5f6f8;
+  --card: #ffffff;
+  --ink: #101828;
+  --muted: #667085;
+  --faint: #98a2b3;
+  --line: #e4e7ec;
+  --blue: #1d4ed8;
+  --sky: #0e7490;
+  --green: #067647;
+  --amber: #b54708;
+  --red: #b42318;
+
+  /* Derived surfaces: widgets and forms read these instead of literal hex. */
+  --surface-muted: #f8fafc;
+  --surface-subtle: #fbfcfd;
+  --surface-head: #fafbfc;
+  --surface-hover: #f9fafb;
+  --chip-ink: #475467;
+  --pill-ink: #475467;
+  --pill-warning-ink: #92400e;
+  --primary-action-bg: #1d4ed8;
+  --primary-action-ink: #ffffff;
+  --blue-soft: #eff4ff;
+  --line-soft: #eef0f3;
+
+  /* Shape */
+  --radius: 8px;
+  --radius-sm: 6px;
+  --radius-lg: 10px;
+
+  /* Spacing scale */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-7: 32px;
+  --space-8: 40px;
+  --space-9: 48px;
+
+  /* Table / panel density */
+  --density-table-y: 10px;
+  --density-table-x: 17px;
+  --density-data-y: 9px;
+  --density-data-x: 12px;
+  --density-panel-y: 12px;
+  --density-panel-x: 17px;
+
+  /* Elevation */
+  --shadow-1: 0 1px 2px rgba(16, 24, 40, 0.06), 0 8px 24px rgba(16, 24, 40, 0.06);
+  --shadow-2: 0 18px 48px rgba(16, 24, 40, 0.18);
+
+  /* Type */
+  --font-sans: "Segoe UI", "Microsoft YaHei", "PingFang SC", sans-serif;
+  --font-mono: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+  --numeric-variant: tabular-nums;
+  --text-xs: 12px;
+  --text-sm: 12px;
+  --text-base: 13px;
+  --text-md: 14px;
+  --text-lg: 16px;
+  --text-xl: 20px;
+  --text-2xl: 24px;
+  --page-gap: 20px;
+  --page-pad: 24px;
+  --control-sm: 28px;
+  --control-md: 32px;
+  --control-lg: 36px;
+  --control-xl: 40px;
+  --row-height: 44px;
+  --toolbar-height: 48px;
+  --header-height: 56px;
+
+  /* Semantic aliases: each maps 1:1 to a core palette value */
+  --color-bg: var(--bg);
+  --color-surface: var(--card);
+  --color-text: var(--ink);
+  --color-text-muted: var(--muted);
+  --color-border: var(--line);
+  --color-primary: var(--blue);
+  --color-accent: var(--sky);
+  --color-success: var(--green);
+  --color-warning: var(--amber);
+  --color-danger: var(--red);
+}
+
+/* Dark theme, applied to <html> by useAppearance. Neutrals are slate-based;
+   card/muted contrast stays above WCAG AA (muted #94a3b8 on card #1e293b). */
+html.theme-dark {
+  --bg: #0f172a;
+  --card: #1e293b;
+  --ink: #e2e8f0;
+  --muted: #94a3b8;
+  --faint: #64748b;
+  --line: #334155;
+  --blue: #60a5fa;
+  --sky: #67e8f9;
+  --green: #34d399;
+  --amber: #fbbf24;
+  --red: #f87171;
+
+  --surface-muted: #243449;
+  --surface-subtle: #1a2a3f;
+  --surface-head: #18263a;
+  --surface-hover: #22334a;
+  --chip-ink: #cbd5e1;
+  --pill-ink: #cbd5e1;
+  --pill-warning-ink: #fcd34d;
+  --primary-action-bg: #3b82f6;
+  --primary-action-ink: #ffffff;
+
+  --shadow-1: 0 1px 2px rgba(0, 0, 0, 0.45), 0 14px 34px rgba(0, 0, 0, 0.38);
+  --shadow-2: 0 24px 80px rgba(0, 0, 0, 0.55);
+
+  --color-bg: var(--bg);
+  --color-surface: var(--card);
+  --color-text: var(--ink);
+  --color-text-muted: var(--muted);
+  --color-border: var(--line);
+  --color-primary: var(--blue);
+  --color-accent: var(--sky);
+  --color-success: var(--green);
+  --color-warning: var(--amber);
+  --color-danger: var(--red);
+
+  /* Element Plus surfaces so dialogs, drawers, selects and buttons follow. */
+  --el-bg-color: var(--card);
+  --el-bg-color-page: var(--bg);
+  --el-bg-color-overlay: var(--card);
+  --el-fill-color-blank: var(--card);
+  --el-fill-color: var(--surface-muted);
+  --el-fill-color-light: var(--surface-subtle);
+  --el-fill-color-lighter: var(--surface-muted);
+  --el-fill-color-dark: var(--surface-muted);
+  --el-text-color-primary: var(--ink);
+  --el-text-color-regular: var(--ink);
+  --el-text-color-secondary: var(--muted);
+  --el-text-color-placeholder: var(--muted);
+  --el-text-color-disabled: var(--muted);
+  --el-border-color: var(--line);
+  --el-border-color-light: var(--line);
+  --el-border-color-lighter: var(--line);
+  --el-border-color-extra-light: var(--line);
+  --el-border-color-dark: var(--line);
+  --el-border-color-darker: var(--line);
+  --el-disabled-bg-color: var(--surface-muted);
+  --el-disabled-border-color: var(--line);
+  --el-disabled-text-color: var(--muted);
+  --el-mask-color: rgba(2, 8, 18, 0.65);
+  --el-overlay-color-lighter: rgba(2, 8, 18, 0.65);
+  --el-box-shadow-light: var(--shadow-1);
+  --el-color-primary: var(--primary-action-bg);
+  --el-color-primary-light-3: color-mix(in srgb, var(--primary-action-bg) 72%, var(--card));
+  --el-color-primary-light-5: color-mix(in srgb, var(--primary-action-bg) 55%, var(--card));
+  --el-color-primary-light-7: color-mix(in srgb, var(--primary-action-bg) 34%, var(--card));
+  --el-color-primary-light-8: color-mix(in srgb, var(--primary-action-bg) 22%, var(--card));
+  --el-color-primary-light-9: color-mix(in srgb, var(--primary-action-bg) 12%, var(--card));
+}
+
+/* Control-room theme: scoped to a dashboard canvas/stage and, when selected
+   globally, applied directly to <html>. Only tokens are overridden, so every
+   widget, table and form adapts without per-component styles. */
+.theme-control,
+html.theme-control {
+  --bg: #081321;
+  --card: #102033;
+  --ink: #e6eef8;
+  --muted: #a3b6c9;
+  --faint: #6b7f95;
+  --line: #24384d;
+  --blue: #7aa2ff;
+  --sky: #4fd1e8;
+  --green: #3ddc97;
+  --amber: #f7c948;
+  --red: #ff8a8a;
+
+  --surface-muted: #16293f;
+  --surface-subtle: #0e1d30;
+  --surface-head: #0d1a2b;
+  --surface-hover: #15283d;
+  --chip-ink: #cbd5e1;
+  --pill-ink: #cbd5e1;
+  --pill-warning-ink: #f7c948;
+  --primary-action-bg: #3b82f6;
+  --primary-action-ink: #ffffff;
+
+  --shadow-1: 0 1px 2px rgba(0, 0, 0, 0.45), 0 14px 34px rgba(0, 0, 0, 0.38);
+  --shadow-2: 0 24px 80px rgba(0, 0, 0, 0.55);
+
+  --color-bg: var(--bg);
+  --color-surface: var(--card);
+  --color-text: var(--ink);
+  --color-text-muted: var(--muted);
+  --color-border: var(--line);
+  --color-primary: var(--blue);
+  --color-accent: var(--sky);
+  --color-success: var(--green);
+  --color-warning: var(--amber);
+  --color-danger: var(--red);
+
+  --el-bg-color: var(--card);
+  --el-bg-color-page: var(--bg);
+  --el-bg-color-overlay: var(--card);
+  --el-fill-color-blank: var(--card);
+  --el-fill-color: var(--surface-muted);
+  --el-fill-color-light: var(--surface-subtle);
+  --el-fill-color-lighter: var(--surface-muted);
+  --el-fill-color-dark: var(--surface-muted);
+  --el-text-color-primary: var(--ink);
+  --el-text-color-regular: var(--ink);
+  --el-text-color-secondary: var(--muted);
+  --el-text-color-placeholder: var(--muted);
+  --el-text-color-disabled: var(--muted);
+  --el-border-color: var(--line);
+  --el-border-color-light: var(--line);
+  --el-border-color-lighter: var(--line);
+  --el-border-color-extra-light: var(--line);
+  --el-border-color-dark: var(--line);
+  --el-border-color-darker: var(--line);
+  --el-disabled-bg-color: var(--surface-muted);
+  --el-disabled-border-color: var(--line);
+  --el-disabled-text-color: var(--muted);
+  --el-mask-color: rgba(2, 8, 18, 0.65);
+  --el-overlay-color-lighter: rgba(2, 8, 18, 0.65);
+  --el-box-shadow-light: var(--shadow-1);
+  --el-color-primary: var(--primary-action-bg);
+  --el-color-primary-light-3: color-mix(in srgb, var(--primary-action-bg) 72%, var(--card));
+  --el-color-primary-light-5: color-mix(in srgb, var(--primary-action-bg) 55%, var(--card));
+  --el-color-primary-light-7: color-mix(in srgb, var(--primary-action-bg) 34%, var(--card));
+  --el-color-primary-light-8: color-mix(in srgb, var(--primary-action-bg) 22%, var(--card));
+  --el-color-primary-light-9: color-mix(in srgb, var(--primary-action-bg) 12%, var(--card));
+}
+
+/* Compact density: tighter spacing scale and table/panel paddings. Components
+   that consume the tokens below compact without a second layout system. */
+html.density-compact {
+  --space-1: 3px;
+  --space-2: 6px;
+  --space-3: 9px;
+  --space-4: 12px;
+  --space-5: 15px;
+  --space-6: 18px;
+  --space-7: 24px;
+  --space-8: 30px;
+  --space-9: 36px;
+
+  --density-table-y: 6px;
+  --density-table-x: 12px;
+  --density-data-y: 5px;
+  --density-data-x: 9px;
+  --density-panel-y: 8px;
+  --density-panel-x: 12px;
+}

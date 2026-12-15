@@ -1,0 +1,8 @@
+{
+  "points": {
+    "temperature": {"offset": 0, "scale": 0.1, "unit": "°C"},
+    "humidity": {"offset": 1, "scale": 0.1, "unit": "%"}
+  },
+  "register_type": "holding",
+  "start_offset": 0
+}

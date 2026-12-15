@@ -1,0 +1,90 @@
+# Example Helm values for a real environment. Replace placeholders; never
+# commit real secrets or internal hostnames.
+image:
+  api: registry.example.com/induhub/api:0.1.0
+  web: registry.example.com/induhub/web:0.1.0
+  worker: registry.example.com/induhub/api:0.1.0
+  pullPolicy: IfNotPresent
+
+postgresql:
+  storage: 20Gi
+  database: induhub
+  username: induhub
+
+env:
+  timezone: Asia/Shanghai
+  corsOrigins:
+    - https://induhub.example.com
+
+ingress:
+  enabled: true
+  host: induhub.example.com
+
+# Leave blank when the Secret already exists in the namespace. Otherwise set
+# them once with --set and rotate out-of-band.
+secrets:
+  jwtSecret: ""
+  postgresPassword: ""
+  mqttPassword: ""
+  channelSecret: ""
+  smtpPassword: ""
+
+# Optional SMTP settings for email notification channels.
+smtp:
+  host: ""
+  port: 587
+  username: ""
+  from: ""
+  starttls: true
+
+# Opt-in mutual-TLS listener for external devices. The Secret must already
+# exist in the release namespace and hold the CA, server certificate and
+# server key named below. Requires x509.enabled. The broker Secret is mounted
+# 0440; provide a compatible fsGroup (or matching group) for the non-root
+# broker process.
+mtls:
+  enabled: false
+  secretName: induhub-mtls
+  caKey: ca.crt
+  certKey: server.crt
+  keyKey: server.key
+  port: 8883
+  serviceType: ClusterIP
+  networkPolicy:
+    enabled: true
+
+x509:
+  enabled: false
+  secretName: induhub-ca
+  certKey: ca.crt
+  keyKey: ca.key
+  passwordKey: ""
+  defaultDays: 365
+
+ota:
+  enabled: false
+  storageSize: 20Gi
+  storageClass: ""
+  accessMode: ReadWriteOnce
+  signingKeySecret: induhub-ota
+  signingKey: signing.key
+  maxBytes: 536870912
+
+driverHost:
+  enabled: false
+  package: http-pull
+  image: registry.example.com/induhub/driver-host:0.1.0
+  tenantId: ""
+  instanceId: ""
+  httpPullUrl: ""
+  interval: 60
+  pollInterval: 60
+  mqttBroker: induhub-mosquitto
+  mqttPort: 1883
+  # For non-HTTP packages, add protocol env entries here, for example:
+  # extraEnv:
+  #   - name: INDUHUB_MODBUS_HOST
+  #     value: plc.example.com
+  #   - name: INDUHUB_MODBUS_DEVICE_CODE
+  #     value: DEV-001
+  extraEnv: []

@@ -1,0 +1,61 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: induhub-api
+spec:
+  selector:
+    app: induhub-api
+  ports:
+    - port: 8000
+      targetPort: 8000
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: induhub-web
+spec:
+  selector:
+    app: induhub-web
+  ports:
+    - port: 80
+      targetPort: 80
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: induhub-postgresql
+spec:
+  selector:
+    app: induhub-postgresql
+  ports:
+    - port: 5432
+      targetPort: 5432
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: induhub-mosquitto
+spec:
+  selector:
+    app: induhub-mosquitto
+  ports:
+    - name: mqtt
+      port: 1883
+      targetPort: 1883
+{{- if .Values.mtls.enabled }}
+---
+# The only MQTT Service that may be exposed outside the cluster. It carries
+# only the mTLS listener; the password listener above stays ClusterIP-only.
+apiVersion: v1
+kind: Service
+metadata:
+  name: induhub-mosquitto-mtls
+spec:
+  type: {{ .Values.mtls.serviceType }}
+  selector:
+    app: induhub-mosquitto
+  ports:
+    - name: mqtts
+      port: {{ .Values.mtls.port }}
+      targetPort: {{ .Values.mtls.port }}
+{{- end }}

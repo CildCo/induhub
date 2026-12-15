@@ -1,0 +1,85 @@
+{
+  "protocol": "modbus-tcp",
+  "nodes": [
+    {
+      "type": "tab",
+      "label": "parity-modbus-tcp",
+      "wires": 0
+    },
+    {
+      "type": "modbus-client",
+      "name": "parity-modbus-tcp",
+      "wires": 0
+    },
+    {
+      "type": "mqtt out",
+      "name": "Publish readings",
+      "topic": "iot.internal.readings",
+      "qos": "1",
+      "broker": "induhub-mosquitto",
+      "wires": 0
+    },
+    {
+      "type": "modbus-read",
+      "name": "Read T01",
+      "rate": "1000",
+      "rateUnit": "ms",
+      "dataType": "HoldingRegister",
+      "adr": "0",
+      "quantity": "1",
+      "topic": "",
+      "wires": 2
+    },
+    {
+      "type": "function",
+      "name": "Decode Modbus value",
+      "wires": 1
+    },
+    {
+      "type": "modbus-read",
+      "name": "Read T02",
+      "rate": "2000",
+      "rateUnit": "ms",
+      "dataType": "HoldingRegister",
+      "adr": "1",
+      "quantity": "1",
+      "topic": "",
+      "wires": 2
+    },
+    {
+      "type": "function",
+      "name": "Decode Modbus value",
+      "wires": 1
+    },
+    {
+      "type": "inject",
+      "name": "Health timer",
+      "topic": "",
+      "repeat": "5",
+      "wires": 1
+    },
+    {
+      "type": "function",
+      "name": "Build health",
+      "wires": 1
+    },
+    {
+      "type": "catch",
+      "name": "Catch errors",
+      "wires": 1
+    },
+    {
+      "type": "function",
+      "name": "Build error health",
+      "wires": 1
+    },
+    {
+      "type": "mqtt out",
+      "name": "Publish health",
+      "topic": "iot.internal.driver-health",
+      "qos": "1",
+      "broker": "induhub-mosquitto",
+      "wires": 0
+    }
+  ]
+}

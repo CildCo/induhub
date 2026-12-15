@@ -1,0 +1,12 @@
+{
+  "name": "node-red-contrib-induhub",
+  "version": "0.1.0",
+  "description": "Platform-owned spool output nodes for InduHub custom drivers",
+  "main": "induhub-out.js",
+  "node-red": {
+    "nodes": {
+      "induhub-out": "induhub-out.js"
+    }
+  },
+  "license": "Apache-2.0"
+}

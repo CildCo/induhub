@@ -1,0 +1,27 @@
+{{- if and .Values.mtls.enabled (eq (int .Values.mtls.port) 1883) }}{{ fail "mtls.port must differ from 1883" }}{{- end }}
+{{- if and .Values.mtls.enabled (not .Values.x509.enabled) }}{{ fail "mtls.enabled requires x509.enabled: devices need the API to issue certificates the broker trusts" }}{{- end }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: induhub-mosquitto-config
+data:
+  mosquitto.conf: |
+    listener 1883
+    allow_anonymous false
+    auth_plugin /mosquitto/auth-plug.so
+    auth_opt_backends http
+    auth_opt_http_host induhub-api
+    auth_opt_http_port 8000
+    auth_opt_http_getuser_uri /api/v1/auth/mqtt/user
+    auth_opt_http_aclcheck_uri /api/v1/auth/mqtt/acl
+{{- if .Values.mtls.enabled }}
+    # per_listener_settings must stay false (the default) so this auth plugin
+    # and its HTTP user/ACL backends apply to both the 1883 and mTLS listeners.
+    listener {{ .Values.mtls.port }}
+    cafile /mosquitto/certs/{{ .Values.mtls.caKey }}
+    certfile /mosquitto/certs/{{ .Values.mtls.certKey }}
+    keyfile /mosquitto/certs/{{ .Values.mtls.keyKey }}
+    require_certificate true
+    use_identity_as_username true
+    tls_version tlsv1.2
+{{- end }}
